@@ -1,11 +1,12 @@
 import "./styles.css";
-import { api, ApiRequestError } from "./api";
+import { renderAuditPage } from "./audit-page";
+import { renderDashboardPage } from "./dashboard-page";
 import { mountSearch } from "./search";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
-// Page shell from DESIGN_HANDOFF.md section 2. Only Dashboard is built; the other nav items
-// are shown but not links yet. The student block (avatar, name) arrives with /api/me/dashboard.
+// Page shell from DESIGN_HANDOFF.md section 2. Pages switch on the URL hash (#/, #/audit), so both
+// Vite and the C++ server serve every page from index.html with no extra routing.
 app.innerHTML = `
   <div class="utility-bar">
     <span>University of Massachusetts Boston</span>
@@ -17,44 +18,37 @@ app.innerHTML = `
       <span class="brand-text"><strong>UMASS BOSTON</strong><span>Degree Advising</span></span>
     </div>
     <nav class="nav-links" aria-label="Main">
-      <a class="nav-link is-active" href="/" aria-current="page">Dashboard</a>
+      <a class="nav-link" href="#/" data-route="/">Dashboard</a>
       <span class="nav-link is-disabled" title="Coming soon">My 4-Year Plan</span>
-      <span class="nav-link is-disabled" title="Coming soon">Degree Audit</span>
+      <a class="nav-link" href="#/audit" data-route="/audit">Degree Audit</a>
       <span class="nav-link is-disabled" title="Coming soon">Course Catalog</span>
       <span class="nav-link is-disabled" title="Coming soon">Advising</span>
     </nav>
     <div class="nav-search" id="nav-search"></div>
   </header>
-  <main>
-    <h1>Dashboard</h1>
-    <section class="card" id="health"><span class="label">Loading…</span></section>
-  </main>
+  <main id="page"></main>
 `;
 
 mountSearch(document.querySelector<HTMLElement>("#nav-search")!);
 
-const card = document.querySelector<HTMLElement>("#health")!;
+const page = document.querySelector<HTMLElement>("#page")!;
 
-function line(tag: string, className: string, text: string): HTMLElement {
-  const el = document.createElement(tag);
-  el.className = className;
-  el.textContent = text;
-  return el;
+const routes: Record<string, (container: HTMLElement) => void> = {
+  "/": renderDashboardPage,
+  "/audit": renderAuditPage,
+};
+
+function route(): void {
+  const path = location.hash.replace(/^#/, "") || "/";
+  const render = routes[path] ?? renderDashboardPage;
+  render(page);
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".nav-link[data-route]")) {
+    const active = link.dataset.route === (routes[path] ? path : "/");
+    link.classList.toggle("is-active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
 }
 
-api.health()
-  .then((health) => {
-    card.replaceChildren(line("div", "label", "Courses loaded"), line("div", "value", String(health.courses)));
-    if (health.dataErrors.length > 0) {
-      card.append(line("div", "label", `Data warnings (${health.dataErrors.length})`));
-      const list = document.createElement("ul");
-      for (const e of health.dataErrors) list.append(line("li", "", e));
-      card.append(list);
-    }
-  })
-  .catch((err: unknown) => {
-    const message = err instanceof ApiRequestError
-      ? `Server answered ${err.status}: ${err.message}`
-      : "Cannot reach the advisor server. Is it running on port 8080?";
-    card.replaceChildren(line("div", "error", message));
-  });
+window.addEventListener("hashchange", route);
+route();

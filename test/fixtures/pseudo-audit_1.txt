@@ -1,0 +1,296 @@
+Prepared: 11/23/26 - 06:52 PM                                                                                     09841176
+Baptiste, Nadia R
+Program code: CMPSCI-BS                                                                           Catalog year: 2024FL
+
+                                                   COMPUTER SCIENCE
+                                                  BACHELOR OF SCIENCE
+THIS DEGREE AUDIT REPORT IS BASED ON THE DATA FROM YOUR
+OFFICIAL STUDENT RECORD. IF THERE ARE ANY PROBLEMS OR
+DISCREPANCIES, OR IF YOU HAVE ANY QUESTIONS OR COMMENTS,
+PLEASE SEE YOUR ADVISOR OR YOUR DEPARTMENT REPRESENTATIVE.
+                  ------> AT LEAST ONE REQUIREMENT HAS NOT BEEN SATISFIED <------
++-           GENERAL UNIVERSITY REQUIREMENTS FOR GRADUATION
+             ***************************************************
+     Earned:           103.00 Credits
+                        58.00 >>GPA calc hrs       213.70 >>GPA points                                3.684 GPA
+     In-Progress:       24.00 Credits
+
+ ip + R         A minimum of 120 credits required
+                   (103.00 Credits taken)
+                IN-P --->            24.00 Credits
+
+ ip + R         A minimum GPA of 2.0 is required
+                                                                                          3.684 GPA
+                Needs:                                                                   2.000 GPA
+
+     +R         University Residency Requirement:
+                30 credits must be taken at UMass/Boston
+                    ( 61.00 Credits taken)
+
+                Only one 200G course will count toward the degree
+                !!! Do not register for a second 200G course !!!
+                Term Course                 Credits Grade         Title
+                25SP PHIL 207G                 3.00 A-            Ethics in Technology
+
+NO              APPLYING FOR GRADUATION
+                ***********************
+     -          You have completed 90 credits and are eligible to apply
+                for graduation in WISER.
+
+                Please meet with your academic advisor to review your
+                degree requirements and select an accurate graduation
+                date. For graduation information and deadlines please
+                see our website:
+                GRADUATION INFO
+
+
+                IN PROGRESS COURSES
+
+
+PSEUDO-AUDIT: SYNTHETIC TEST DATA, NOT AN OFFICIAL RECORD   Page 1 of 5
+                **********************
+                If you are currently registered for any courses that
+                do not appear on this list, please see an advisor.
+                Term   Course               Credits   Grade       Title
+                26FL   CS 410                  3.00   IP          Intro Software Engin
+                26FL   CS 449                  3.00   IP          Computer Security
+                26FL   CS 451                  3.00   IP          Compilers
+                26FL   LABOR 210L              3.00   IP          Labor&Working Class History
+                26FL   MUSIC 106               3.00   IP          World Music
+                27SP   ART 104L                3.00   IP          East Asian Art
+                27SP   CS 430                  3.00   IP          Database Management
+                27SP   CS 438                  3.00   IP          Applied Machine Learning
+
+OK               VERBAL REASONING AND EXPRESSION
+                 **************************************
+     +       1) Composition I
+                Term Course                 Credits Grade         Title
+                23FL ENGL 101                  3.00 TA-           COLLEGE WRIT I
+                                                                  3123: ENG   111
+     +       2) Composition II
+                Term Course                 Credits Grade         Title
+                24FL ENGL 102                  3.00 B             Composition II
+
+OK               INTERMEDIATE SEMINAR REQUIREMENT
+                 ********************************
+     +
+                Term Course                 Credits Grade         Title
+                25SP PHIL 207G                 3.00 A-            Ethics in Technology
+
+OK               WRITING PROFICIENCY COMPLETE
+                 *****************************
+OK               QUANTITATIVE REASONING
+                 **********************
+                 FOR THE BACHELOR OF SCIENCE DEGREE
+                Term Course                 Credits Grade         Title
+                23FL MATH 140                  4.00 TB+           CALCULUS I
+                                                                  3123: MAT     281
+
++-              GENERAL EDUCATION DISTRIBUTION REQUIREMENT
+                *********************************************
+
+ ip +           ARTS
+                Term Course                 Credits Grade         Title
+                26FL MUSIC 106                 3.00 IP            World Music
+
+
+     +          HUMANITIES
+                Term Course                 Credits Grade         Title
+                25FL ENGL 262                  3.00 A             Caribbean Literature
+
+
+ ip +           SOCIAL AND BEHAVIORAL SCIENCES
+                Term Course                 Credits Grade         Title
+                26SP ECON 101                  3.00 A             Intro To Micro
+                26FL LABOR 210L                3.00 IP            Labor&Working Class History
+
+
+     +          NATURAL SCIENCES
+                Term Course                 Credits Grade         Title
+                25SP PHYSIC113                 4.00 B+            Fundamentals of Physics I
+
+
+PSEUDO-AUDIT: SYNTHETIC TEST DATA, NOT AN OFFICIAL RECORD   Page 2 of 5
+     +          NATURAL SCIENCES OR MATHEMATICS/TECHNOLOGY
+                Term Course                 Credits Grade         Title
+                23FL CS 110                    4.00 TA-           JAVA PROGRAMMING
+                                                                  3123: CSC   239
+                24SP MATH 141                   4.00 TB+          CALCULUS II
+                                                                  3123: MAT   282
+                24FL CS 210                     4.00 A-           Intermediate Computing
+
+
+ ip +           WORLD LANGUAGES OR WORLD CULTURES
+                Term Course                 Credits Grade         Title
+                27SP ART 104L                  3.00 IP            East Asian Art
+
++-              DIVERSITY REQUIREMENT
+                ************************************
+     Earned:                                                                  2 Sub-Reqs
+
+ ip +           United States diversity course
+                Term Course                 Credits Grade         Title
+                26FL LABOR 210L                3.00 IP            Labor&Working Class History
+
+
+     +          International diversity course
+                Term Course                 Credits Grade         Title
+                25FL ENGL 262                  3.00 A             Caribbean Literature
+
++-              COMPUTER SCIENCE MAJOR
+                ***********************
+
+                No courses taken pass/fail may be used in the major
+     Earned:                                                                                      3.687 GPA
+
+ ip +        1) Computer Science Courses Completed
+                Term Course                 Credits Grade         Title
+                23FL CS 110                    4.00 TA-           JAVA PROGRAMMING
+                                                                  3123: CSC   239
+                24FL   CS 210                   4.00   A-         Intermediate Computing
+                24FL   CS 220                   3.00   A-         Applied Discrete Mathematics
+                24FL   CS 240                   3.00   A          Programming in C
+                25SP   CS 310                   3.00   A          Advanced Algorithms
+                25FL   CS 285L                  3.00   A-         Soc Iss and Ethic in Computin
+                25FL   CS 341                   3.00   B          Computer Architecture & Org
+                26SP   CS 420                   3.00   A          Intro Thry Computatn
+                26SP   CS 444                   3.00   B+         Operating Systems
+                26SP   CS 446                   3.00   A          Internetworking
+                26FL   CS 449                   3.00   IP         Computer Security
+                26FL   CS 451                   3.00   IP         Compilers
+
+
+     +       2) Math Courses Requirement Completed
+                Term Course                 Credits Grade         Title
+                23FL MATH 140                  4.00 TB+           CALCULUS I
+                                                                  3123: MAT   281
+                24SP MATH 141                   4.00 TB+          CALCULUS II
+                                                                  3123: MAT   282
+                24FL MATH 345                   3.00 A-           Probability and Statistics
+                25SP MATH 260                   3.00 A            Linear Algebra
+
+
+     +       3) Intro Physics First Semester Completed
+                Term Course                 Credits Grade         Title
+                25SP PHYSIC113                 4.00 B+            Fundamentals of Physics I
+                25SP PHYSIC181                 2.00 B+            Elem Physics Lab I
+
+
+PSEUDO-AUDIT: SYNTHETIC TEST DATA, NOT AN OFFICIAL RECORD   Page 3 of 5
+     +       4) Intro Physics Second Semester Completed
+                Term Course                 Credits Grade         Title
+                25FL PHYSIC114                 4.00 A-            Fundamentals of Physics II
+                25FL PHYSIC182                 2.00 A             Elem Physics Lab II
+
+
+ ip +        5) Capstone Requirement Completed
+                Term Course                 Credits Grade         Title
+                26FL CS 410                    3.00 IP            Intro Software Engin
+
+
+ ip +        6) Computer Science Electives Completed
+                Term Course                 Credits Grade         Title
+                27SP CS 430                    3.00 IP            Database Management
+                27SP CS 438                    3.00 IP            Applied Machine Learning
+
+
+ ip +        7) Residency Requirement Completed
+             GENERAL ELECTIVES-THE NUMBER OF ADDITIONAL CREDITS
+             NEEDED, TO REACH 120, THAT ARE NOT BEING USED
+             TO MEET ANY OTHER REQUIREMENTS
+     Earned:           30.00 Credits
+
+                This category includes courses needed to reach
+                the required number of total graduation credits
+                after all other requirements have been met
+
+                Term Course                 Credits Grade         Title
+                23SP MATH 115                  4.00 TB            COLLEGE ALGEBRA FOR STEM
+                                                                  3123: MAT   194
+                23SU MATH 130                   4.00 TA-          PRECALCULUS
+                                                                  3123: MAT   197
+                23SP TRANS 8104                 6.00 TA           INTEGRATED ELL LEVEL I
+                                                                  3123: ELL   101
+                23SU CS 8101                    4.00 TA-          INTRO TO COMPUTER SCI/OOP
+                                                                  3123: CSC   120
+                24SP CS 8110                    3.00 TA           ADV JAVA PROGRAMMING
+                                                                  3123: CSC   285
+                24SP CS 8109                    3.00 TA           DATA STRUCTURES
+                                                                  3123: CSC   242
+                24SP POLSCI8211                 3.00 TB           INTRO INTL RELATION
+                                                                  3123: PSC   220
+                26SP CRW 282                    3.00 P            Elem Of Writing Prof
+
+             TRANSFER COURSES
+             ****************
+     Earned:            42.00 Credits
+
+                UMB EQUIVALENT TRANSFER COURSE
+
+
+
+
+PSEUDO-AUDIT: SYNTHETIC TEST DATA, NOT AN OFFICIAL RECORD   Page 4 of 5
+                Term Course                 Credits Grade         Title
+                23SP MATH 115                  4.00 TB            COLLEGE ALGEBRA FOR STEM
+                                                                  3123: MAT   194
+                23SP TRANS 8104                 6.00 TA           INTEGRATED ELL LEVEL I
+                                                                  3123: ELL   101
+                23SU CS 8101                    4.00 TA-          INTRO TO COMPUTER SCI/OOP
+                                                                  3123: CSC   120
+                23SU MATH 130                   4.00 TA-          PRECALCULUS
+                                                                  3123: MAT   197
+                23FL CS 110                     4.00 TA-          JAVA PROGRAMMING
+                                                                  3123: CSC   239
+                23FL ENGL 101                   3.00 TA-          COLLEGE WRIT I
+                                                                  3123: ENG   111
+                23FL MATH 140                   4.00 TB+          CALCULUS I
+                                                                  3123: MAT   281
+                24SP CS 8109                    3.00 TA           DATA STRUCTURES
+                                                                  3123: CSC   242
+                24SP CS 8110                    3.00 TA           ADV JAVA PROGRAMMING
+                                                                  3123: CSC   285
+                24SP MATH 141                   4.00 TB+          CALCULUS II
+                                                                  3123: MAT   282
+                24SP POLSCI8211                 3.00 TB           INTRO INTL RELATION
+                                                                  3123: PSC   220
+
+                LEGEND
+                ********
+
+                NO = Requirement Incomplete
+                OK = Requirement Complete
+                - = Sub-Req Incomplete
+                + = Sub-Req Complete
+                R = Required Sub-Req or Required Course
+                +- = In Progress Course used to satisfy Requirement
+
+                IP = Grade for Course In Progress
+                P/F = Grade for Optional Pass/Fail Course In Progress
+                TR = Transfer Grade prior to Spring 2011
+                T** = Transfer Grade after Spring 2011
+
+                >D = Duplicated Course
+                >R = Repeatable Course
+                RP = Repeated Course - Credit Preserved
+                >S = Course with Credit Split between Requirements
+                >X = Repeated Course - Credit Reduced
+                >- = Course with Credit Reduced
+
+                FL = Fall | WR = Winter | SP = Spring | SU = Summer
+THIS DEGREE PROGRAM AUDIT HAS BEEN PREPARED TO ASSIST YOU
+DURING YOUR COLLEGE EXPERIENCE. WHILE EFFORTS HAVE
+BEEN MADE TO INSURE ITS ACCURACY, THE REGISTRAR'S OFFICE
+HAS FINAL AUTHORITY TO CERTIFY THAT YOU HAVE, OR HAVE
+NOT, COMPLETED ALL GRADUATION REQUIREMENTS. GOOD LUCK!
+
+     UNIVERSITY OF MASSACHUSETTS - BOSTON
+              DEGREE AUDIT PROGRAM
+     COPYRIGHT - COLLEGESOURCE INC - 2019
+                 ************************ END OF ANALYSIS ************************
+
+
+
+
+PSEUDO-AUDIT: SYNTHETIC TEST DATA, NOT AN OFFICIAL RECORD   Page 5 of 5
+

@@ -404,3 +404,87 @@ TEST(CheckCourseReferencesTest, RealFilesAreClean) {
     EXPECT_TRUE(checkCourseReferences(catalog, errors));
     EXPECT_TRUE(errors.empty()) << errors[0];
 }
+
+// ==================== loadMajorRules / checkMajorReferences ====================
+
+static const string kRealMajor = string(PROJECT_DIR) + "/major_requirements.json";
+
+TEST(LoadMajorRulesTest, RealFile) {
+    MajorRules rules;
+    vector<string> errors;
+    ASSERT_TRUE(loadMajorRules(kRealMajor, rules, errors));
+    EXPECT_TRUE(errors.empty()) << errors[0];
+
+    EXPECT_EQ(rules.program, "Computer Science, B.S.");
+    EXPECT_EQ(rules.minUpperLevelAtUmb, 6);
+    EXPECT_DOUBLE_EQ(rules.minMajorGpa, 2.0);
+    ASSERT_EQ(rules.versions.size(), 2u);
+
+    const MajorVersion& current = rules.versions[0];
+    EXPECT_EQ(current.id, "cs_bs_2023");
+    EXPECT_EQ(current.core.size(), 13u);
+    EXPECT_EQ(current.core.back(), (vector<string>{ "CS451", "CS651" }));
+    EXPECT_EQ(current.capstone, "CS410");
+    EXPECT_EQ(current.electives.count, 2);
+    EXPECT_EQ(current.mathScience.size(), 8u);
+    EXPECT_EQ(current.scienceElectives.count, 0);
+
+    EXPECT_EQ(rules.distributionProgram, "BS (Liberal Arts, Science & Math)");
+    EXPECT_EQ(rules.genEdCourses, (vector<vector<string>>{ { "ENGL101" }, { "ENGL102" } }));
+    ASSERT_EQ(rules.genEdSlots.size(), 4u);
+    EXPECT_EQ(rules.genEdSlots[0].code, "FYS");
+    EXPECT_EQ(rules.genEdSlots[0].waivedFromStanding, "SOPHOMORE");
+    EXPECT_EQ(rules.genEdSlots[1].waivedFromStanding, "");
+
+    const MajorVersion& older = rules.versions[1];
+    EXPECT_EQ(older.core.size(), 12u);
+    EXPECT_EQ(older.scienceElectives.count, 1);
+    EXPECT_FALSE(older.scienceElectives.note.empty());
+}
+
+TEST(LoadMajorRulesTest, ReportsBadVersionsAndItems) {
+    string path = writeFile("major_bad.json", R"json({
+      "program": "Test", "versions": [
+        { "label": "no id", "core": [], "math_science": [] },
+        { "id": "v1", "core": [["CS110"], [], ["cs 210", "nope"], "CS220"], "math_science": [["math 140"]] }
+      ] })json");
+    MajorRules rules;
+    vector<string> errors;
+    EXPECT_TRUE(loadMajorRules(path, rules, errors));
+    ASSERT_EQ(rules.versions.size(), 1u);                              // version without id skipped
+    EXPECT_EQ(rules.versions[0].core, (vector<vector<string>>{ { "CS110" } }));
+    EXPECT_EQ(rules.versions[0].mathScience, (vector<vector<string>>{ { "MATH140" } }));
+    EXPECT_EQ(errors.size(), 4u);   // no id, empty item, item with bad code, item that is not a list
+}
+
+TEST(LoadMajorRulesTest, MissingFileFails) {
+    MajorRules rules;
+    vector<string> errors;
+    EXPECT_FALSE(loadMajorRules("/no/such/file.json", rules, errors));
+    EXPECT_EQ(errors.size(), 1u);
+}
+
+TEST(CheckMajorReferencesTest, RealFilesAreClean) {
+    Courses catalog;
+    MajorRules rules;
+    vector<string> errors;
+    loadCourses(kRealCs, kRealGenEd, catalog, errors);
+    loadCourseDetails(kRealDetails, catalog, errors);
+    loadMajorRules(kRealMajor, rules, errors);
+    EXPECT_TRUE(checkMajorReferences(catalog, rules, errors));
+    EXPECT_TRUE(errors.empty()) << errors[0];
+}
+
+TEST(CheckMajorReferencesTest, ReportsUnknownCourseAndBadTerm) {
+    Courses catalog;
+    catalog.add(withPrereqs("CS110", {}));
+    MajorRules rules;
+    MajorVersion v;
+    v.id = "v1";
+    v.core = { { "CS110" }, { "CS999" } };
+    v.declaredFrom = "Spring 2023";
+    rules.versions = { v };
+    vector<string> errors;
+    EXPECT_FALSE(checkMajorReferences(catalog, rules, errors));
+    EXPECT_EQ(errors.size(), 2u);
+}

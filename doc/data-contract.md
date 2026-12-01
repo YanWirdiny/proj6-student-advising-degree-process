@@ -19,9 +19,12 @@ Legend used below: ✅ available now · 🔧 data exists, backend code pending �
   The backend produces them with `normalizeCode`. **The frontend adds the space for display only**
   (`"CS310"` → `"CS 310"`): insert a space between the leading letters and the first digit.
 - **Placeholder slots** are plan or requirement items that stand for "some course of this kind",
-  not a real course: `CS4XX` (CS elective), `FREE` (free elective), and gen-ed slots
-  `FYS`, `INTSEM`, `AR`, `HU`, `SB`, `WL`, `DV`, `NS`. They are never looked up in the catalog and
-  always come with `"isPlaceholder": true`.
+  not a real course. They are never looked up in the catalog and always come with
+  `"isPlaceholder": true`:
+  - `CS4XX` (CS elective), `FREE` (free elective, credits still needed to reach 120)
+  - distribution areas: one area (`AR`, `HU`, `NS`, …) or several joined by `/` (`MT/NS`, `WC/WL`)
+  - audit-only requirements, which course data cannot check and the degree audit confirms:
+    `FYS`, `INTSEM`, `DV`, `WP` (writing proficiency), `SCIELEC` (science elective, pre-2023 major)
 - **Empty means unknown.** In data files an empty string, empty list or `0` credits means "not
   known", never "none". Loading never erases a known value with an empty one.
 - **JSON field names** in the API are `camelCase`. In data files they are `snake_case` (scraper
@@ -38,11 +41,12 @@ One owner per file. A file is only ever written by its owner.
 | `cs_courses.json` | scraper (rewritten on every run) | `loadCourses` |
 | `gen_ed_requirements.json` | scraper (rewritten on every run) | `loadCourses`, `loadGenEd`, `loadDistributionRules` |
 | `course_details.json` | team, by hand | `loadCourseDetails` |
-| `data/student.json` | team, by hand (later: degree-audit import) | 🔧 not loaded yet |
+| `major_requirements.json` | team, by hand | `loadMajorRules` |
+| `data/student.json` | the `advisor` server, from the uploaded degree audit | `StudentStore` (git-ignored: personal data) |
 | `data/plan.json` | the `advisor` server | 🔧 not written yet |
 
 Load order: `loadCourses` → `loadCourseDetails` → `checkCourseReferences` → `loadGenEd` →
-`loadDistributionRules` → `checkLinks`. Problems are collected as messages; loading continues.
+`loadDistributionRules` → `checkLinks` → `loadMajorRules` → `checkMajorReferences`. Problems are collected as messages; loading continues.
 
 ### 1.1 `cs_courses.json` (scraper)
 ```json
@@ -117,6 +121,9 @@ Maps 1:1 onto `StudentInfo` and `CourseRecord` (`src/student.h`). `status`: `COM
 `IN_PROGRESS`; `source`: `UMB` | `TRANSFER` | `AP`. Completed needs a grade; in progress must not
 have one (same rules as `Student::addRecord`).
 
+**Also needed from the degree audit:** `declaredTerm` (e.g. `"2023FA"`), the term the student
+declared the CS major. It selects the version of the major rules (section 1.6).
+
 ### 1.5 `data/plan.json` 🔧 (gap D, written only by the server)
 ```json
 { "nextId": 4,
@@ -125,14 +132,34 @@ have one (same rules as `Student::addRecord`).
 ```
 Only **planned** courses live here. Done and in-progress courses come from `data/student.json`.
 
-### 1.6 Major rules 🔧 (gap B — not in any file yet)
-Which CS courses are core and how many electives are needed. Proposed addition to
-`course_details.json`:
+### 1.6 `major_requirements.json` (hand-maintained)
+Source: https://www.cs.umb.edu/cs_bs. The major has **versions**; a student follows the one
+matching the term they **declared** the CS major (`versionFor`).
 ```json
-"cs_major": { "creditsRequired": 120,
-              "core": ["CS110", "CS210", "CS220", "CS240", "CS310", "CS410", "CS420", "CS444", "CS446", "CS450", "CS451"],
-              "electives": { "count": 7, "slot": "CS4XX" } }
+{
+  "program": "Computer Science, B.S.",
+  "credits_required": 120,
+  "min_upper_level_at_umb": 6,  "upper_level_note": "…",
+  "min_major_gpa": 2.0,         "major_gpa_note": "…",
+  "versions": [
+    { "id": "cs_bs_2023", "label": "Declared Spring 2023 or later",
+      "declared_from": "2023SP", "declared_before": "",
+      "core": [ ["CS110"], ["CS210"], …, ["CS451", "CS651"] ],
+      "capstone": "CS410",
+      "electives":         { "count": 2, "from": ["CS411", "CS430", …], "note": "…" },
+      "math_science":      [ ["MATH140"], …, ["PHYSIC182"] ],
+      "science_electives": { "count": 0, "note": "" } }
+  ]
+}
 ```
+| Field | Rule |
+|---|---|
+| `core`, `math_science` | list of **items**; each item is a list of alternatives (`["CS451", "CS651"]` = either) |
+| `declared_from` / `declared_before` | term ids (`"2023SP"`); `""` = no bound. In-or-after `from`, strictly before `before` |
+| `electives.from` | allowed codes; `science_electives` has no list, only a `note` |
+| `credits_required` | total credits to be eligible to graduate (120, confirmed by the team; not stated on the department page) |
+
+All codes must exist in the catalog and term ids must be valid (`checkMajorReferences`).
 
 ---
 
@@ -175,9 +202,10 @@ interface Course {
 }
 
 interface Term {
-  id: string;        // "2026FA" (year + FA/SP)
-  label: string;     // "Fall 2026"
-  year: number;      // 1..4, the student's year in the program (for "Year 3 · 2025–26")
+  id: string;           // "2026FA"
+  label: string;        // "Fall 2026"
+  year: number;         // 1.., counted from the academic year of the student's first course
+  academicYear: string; // "2026–27" (for the "Year 3 · 2025–26" header)
   isCurrent: boolean;
 }
 
@@ -196,6 +224,8 @@ interface RequirementItem {
   credits: number | null;
   status: Status;
   isPlaceholder: boolean;
+  auditOnly: boolean;            // confirmed only by the degree audit (FYS, DV, …)
+  note: string;                  // "Any of: CS451, CS651", "Capstone", rule notes; "" if none
 }
 
 interface RequirementGroup {
@@ -207,8 +237,10 @@ interface RequirementGroup {
 }
 
 interface DashboardSummary {
-  student: { name: string; initials: string; program: string; standing: string; expectedGrad: string };
+  student: { name: string; firstName: string; initials: string; program: string; standing: string;
+             expectedGrad: string };   // "Spring 2027": last course's term + remaining credits at 15/term
   creditsEarned: number;
+  creditsInProgress: number;
   creditsRequired: number;
   gpa: number | null;            // null when no graded course yet
   requirementsLeft: number;
@@ -223,7 +255,10 @@ interface DashboardSummary {
 | GET | `/api/health` | ✅ |
 | GET | `/api/courses` | ✅ (`satisfies` always `null` until the Advisor) |
 | GET | `/api/courses/:code` | ✅ |
-| GET | `/api/me/dashboard` | 🔧 needs gaps B, C, E |
+| POST | `/api/me/audit` | ✅ upload the degree-audit PDF |
+| GET | `/api/me` | ✅ |
+| DELETE | `/api/me/audit` | ✅ |
+| GET | `/api/me/dashboard` | ✅ (plan = courses from the audit; planned entries come with plan storage) |
 | POST | `/api/plan/entries` | 🔧 needs gap D |
 | PATCH | `/api/plan/entries/:id` | 🔧 needs gap D |
 | DELETE | `/api/plan/entries/:id` | 🔧 needs gap D |
@@ -255,14 +290,47 @@ Sorted by relevance: exact code match, then code prefix, then title match; ties 
 #### `GET /api/courses/:code`
 `200` → `{ "course": Course, "satisfies": string | null }` · `404` unknown code.
 
+#### `POST /api/me/audit`
+Body: the PDF itself, `Content-Type: application/pdf`, at most 5 MB. The server checks it starts
+with `%PDF-`, extracts the text with `pdftotext -layout` (Poppler), parses it, saves the result to
+`data/student.json` and **deletes the PDF**. → `200` the same body as `GET /api/me`.
+`400` not a PDF · `413` larger than 5 MB · `422` unreadable PDF, or not a UMB degree audit
+(`{ "error", "warnings" }`) · `503` pdftotext not installed.
+
+#### `GET /api/me`
+`404` until an audit is uploaded. Otherwise:
+```json
+{ "student":  { "name": "Baptiste, Nadia R", "schoolId": "09841176", "major": "COMPUTER SCIENCE, BACHELOR OF SCIENCE",
+                "programCode": "CMPSCI-BS", "catalogYear": "2024FA", "catalogYearLabel": "Fall 2024",
+                "entryTerm": "2024FA", "standing": "Senior" },
+  "totals":   { "creditsEarned": 103, "creditsInProgress": 24, "gpa": 3.6845,
+                "reported": { "creditsEarned": 103, "creditsInProgress": 24, "gpa": 3.684 } },
+  "records":  [ { "code": "CS110", "term": "2023FA", "termLabel": "Fall 2023", "credits": 4, "grade": "T",
+                  "status": "done", "source": "TRANSFER", "title": "JAVA PROGRAMMING" } ],
+  "requirements": [ { "title": "WRITING PROFICIENCY COMPLETE", "status": "done" } ],
+  "warnings": [ "the audit does not show when the major was declared; using catalog year Fall 2024 …" ] }
+```
+`totals` are computed by the backend from the records; `reported` are the audit's own numbers.
+A difference beyond rounding appears in `warnings`. The audit truncates its GPA (3.6845 → 3.684).
+Audit grades: `IP` → in progress; `T` + letter (`TA-`) or `TR` → transfer, stored as `T`.
+Audit terms `26FL` / `2024FL` → `2026FA` / `2024FA` (`WR` → `WI`).
+
+#### `DELETE /api/me/audit`
+`204`; forgets the student and deletes `data/student.json`.
+
 #### `GET /api/me/dashboard`
 ```json
 { "summary": DashboardSummary,
   "terms": Term[],                        // 8 terms from the entry term
   "plan": PlanEntry[],                    // records (done / in_progress) + planned entries
   "courses": { "CS110": Course, … },      // every real course referenced by plan or requirements
-  "requirements": RequirementGroup[] }    // cs, math_science, gen_ed, elective — in that order
+  "requirements": RequirementGroup[],     // cs, math_science, gen_ed, elective — in that order
+  "version": { "id": "cs_bs_2023", "label": "Declared Spring 2023 or later" },
+  "warnings": string[] }                  // assumptions behind the numbers
 ```
+`404` until an audit is uploaded. Terms: every fall and spring from the first course's term to
+expected graduation (or now, if later), plus summer/winter terms that hold a course. Plan entries
+for audit courses have ids `"r:CS110:2023FA"`; failed/withdrawn courses are left out.
 
 #### `POST /api/plan/entries`
 Request `{ "courseCode": "CS436", "termId": "2027SP" }` → `201` the new `PlanEntry`.

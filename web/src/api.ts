@@ -1,4 +1,4 @@
-import type { ApiError, Course, Health, SearchQuery, SearchResponse } from "./types";
+import type { ApiError, Course, Dashboard, Health, Me, SearchQuery, SearchResponse } from "./types";
 
 // Thrown for any non-2xx response; carries the contract's error body.
 export class ApiRequestError extends Error {
@@ -34,4 +34,12 @@ export const api = {
     request<SearchResponse>(searchPath(query), { signal }),
   course: (code: string) =>
     request<{ course: Course; satisfies: string | null }>(`/api/courses/${encodeURIComponent(code)}`),
+
+  // The current student; ApiRequestError with status 404 when no audit was uploaded yet.
+  me: () => request<Me>("/api/me"),
+  // Sends the PDF as the request body. The server keeps only the parsed result.
+  uploadAudit: (file: File) =>
+    request<Me>("/api/me/audit", { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
+  deleteAudit: () => request<void>("/api/me/audit", { method: "DELETE" }),
+  dashboard: () => request<Dashboard>("/api/me/dashboard"),
 };

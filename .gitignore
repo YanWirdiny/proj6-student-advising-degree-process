@@ -6,3 +6,6 @@ web/dist/
 
 # editor (clangd code index)
 .cache/
+
+# parsed degree audits (personal data)
+data/

@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
+#include <fstream>
+#include <sstream>
 #include <thread>
 #include "app.h"
+#include "pdf_text.h"
 
 using namespace std;
 
@@ -17,6 +20,7 @@ TEST(AppDataTest, LoadsAllRealFiles) {
     EXPECT_EQ(app.catalog.size(), 524u);
     EXPECT_FALSE(app.genEd.empty());
     EXPECT_EQ(app.distributionRules.size(), 16u);
+    EXPECT_EQ(app.majorRules.versions.size(), 2u);
     // Only the known gap: BC290 is named by a requirement but not in the catalog.
     ASSERT_EQ(app.dataErrors.size(), 1u);
     EXPECT_NE(app.dataErrors[0].find("BC290"), string::npos);
@@ -48,6 +52,7 @@ class ServerTest : public testing::Test {
 protected:
     void SetUp() override {
         registerRoutes(server_, realApp());
+        registerStudentRoutes(server_, realApp(), store_);
         port_ = server_.bind_to_any_port("127.0.0.1");
         ASSERT_GT(port_, 0);
         thread_ = thread([this] { server_.listen_after_bind(); });
@@ -56,10 +61,13 @@ protected:
     void TearDown() override {
         server_.stop();
         if (thread_.joinable()) thread_.join();
+        string error;
+        store_.clear(error);
     }
     httplib::Client client() { return httplib::Client("127.0.0.1", port_); }
 
     httplib::Server server_;
+    StudentStore    store_{ testing::TempDir() + "advisor-test-student.json" };
     int             port_ = 0;
     thread          thread_;
 };
@@ -226,4 +234,109 @@ TEST_F(ServerTest, UnknownCourseIs404) {
     ASSERT_TRUE(res);
     EXPECT_EQ(res->status, 404);
     EXPECT_EQ(json::parse(res->body)["error"], "unknown course CS999");
+}
+
+// ==================== degree audit upload ====================
+
+static string fixturePdf() {
+    ifstream in(string(PROJECT_DIR) + "/test/fixtures/pseudo-audit_1.pdf", ios::binary);
+    stringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+static bool pdftotextAvailable() {
+    string text, error;
+    pdfToText("%PDF-1.4", text, error);
+    return error.find("not found") == string::npos;
+}
+
+TEST(StudentStoreTest, JsonRoundTrip) {
+    ifstream in(string(PROJECT_DIR) + "/test/fixtures/pseudo-audit_1.txt");
+    stringstream text;
+    text << in.rdbuf();
+    AuditData original = parseAuditText(text.str());
+
+    AuditData copy = auditFromJson(auditToJson(original));
+    EXPECT_EQ(auditToJson(copy), auditToJson(original));
+    EXPECT_EQ(copy.records.size(), 39u);
+    EXPECT_EQ(copy.slotStatus.at("DV"), ReqStatus::IN_PROGRESS);
+}
+
+TEST(StudentStoreTest, SaveLoadClear) {
+    string path = testing::TempDir() + "advisor-store-test/student.json";   // folder created on save
+    AuditData audit;
+    audit.info.name = "Doe, Jane";
+    audit.records.push_back({ "CS110", "2024FA", "A", 4, CourseStatus::COMPLETED, CourseSource::UMB });
+
+    string error;
+    StudentStore first(path);
+    ASSERT_TRUE(first.set(audit, error)) << error;
+
+    StudentStore second(path);   // a restarted server
+    vector<string> errors;
+    ASSERT_TRUE(second.load(errors));
+    ASSERT_TRUE(second.get().has_value());
+    EXPECT_EQ(second.get()->info.name, "Doe, Jane");
+
+    ASSERT_TRUE(second.clear(error));
+    StudentStore third(path);
+    third.load(errors);
+    EXPECT_FALSE(third.get().has_value());
+}
+
+TEST(MeJsonTest, MatchesThePseudoAudit) {
+    ifstream in(string(PROJECT_DIR) + "/test/fixtures/pseudo-audit_1.txt");
+    stringstream text;
+    text << in.rdbuf();
+    json body = meJson(parseAuditText(text.str()));
+    EXPECT_EQ(body["student"]["name"], "Baptiste, Nadia R");
+    EXPECT_EQ(body["student"]["catalogYearLabel"], "Fall 2024");
+    EXPECT_EQ(body["student"]["standing"], "Senior");
+    EXPECT_EQ(body["totals"]["creditsEarned"], 103.0);
+    EXPECT_EQ(body["totals"]["reported"]["gpa"], 3.684);
+    EXPECT_EQ(body["records"].size(), 39u);
+    EXPECT_EQ(body["records"][0]["termLabel"].get<string>().empty(), false);
+    // only the catalog-year note: the computed totals match the audit's
+    ASSERT_EQ(body["warnings"].size(), 1u);
+}
+
+TEST_F(ServerTest, NoAuditYetIs404) {
+    auto res = client().Get("/api/me");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 404);
+    EXPECT_EQ(json::parse(res->body)["error"], "no degree audit uploaded yet");
+}
+
+TEST_F(ServerTest, UploadReadDelete) {
+    if (!pdftotextAvailable()) GTEST_SKIP() << "pdftotext not installed (brew install poppler)";
+    auto up = client().Post("/api/me/audit", fixturePdf(), "application/pdf");
+    ASSERT_TRUE(up);
+    ASSERT_EQ(up->status, 200) << up->body;
+    EXPECT_EQ(json::parse(up->body)["student"]["name"], "Baptiste, Nadia R");
+
+    auto me = client().Get("/api/me");
+    ASSERT_TRUE(me);
+    EXPECT_EQ(me->status, 200);
+    EXPECT_EQ(json::parse(me->body)["records"].size(), 39u);
+
+    auto del = client().Delete("/api/me/audit");
+    ASSERT_TRUE(del);
+    EXPECT_EQ(del->status, 204);
+    EXPECT_EQ(client().Get("/api/me")->status, 404);
+}
+
+TEST_F(ServerTest, UploadRejectsNonPdf) {
+    auto res = client().Post("/api/me/audit", "just some text", "application/pdf");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 400);
+    EXPECT_EQ(json::parse(res->body)["error"], "the file is not a PDF");
+}
+
+TEST_F(ServerTest, UploadRejectsTooLarge) {
+    string big = "%PDF-1.4\n" + string(kMaxAuditBytes + 1, 'x');
+    auto res = client().Post("/api/me/audit", big, "application/pdf");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 413);
+    EXPECT_EQ(json::parse(res->body)["error"], "the file is too large (max 5 MB)");
 }

@@ -54,3 +54,49 @@ struct DistributionRule {
     std::vector<std::pair<std::string, int>> minPerArea;   // e.g. {"NS", 1}
     std::string                              note;         // constraints not modelled above
 };
+
+// "Pick `count` courses from this list" (CS electives, science electives).
+struct ElectiveRule {
+    int                      count = 0;
+    std::vector<std::string> from;       // allowed codes; empty = described only by `note`
+    std::string              note;
+};
+
+// One version of the major's requirements. Each core / math-science item is a list of
+// alternatives: {"CS451", "CS651"} is satisfied by either course.
+struct MajorVersion {
+    std::string                           id;              // "cs_bs_2023"
+    std::string                           label;           // "Declared Spring 2023 or later"
+    std::string                           declaredFrom;    // applies when declared in/after this term ("" = no lower bound)
+    std::string                           declaredBefore;  // applies when declared before this term ("" = no upper bound)
+    std::vector<std::vector<std::string>> core;
+    std::string                           capstone;
+    ElectiveRule                          electives;
+    std::vector<std::vector<std::string>> mathScience;
+    ElectiveRule                          scienceElectives;
+};
+
+// A requirement that course data cannot check (First-Year Seminar, Diversity, ...);
+// the degree audit confirms it.
+struct RequirementSlot {
+    std::string code;    // "FYS"
+    std::string title;   // "First-Year Seminar"
+    std::string note;
+    std::string waivedFromStanding;   // "SOPHOMORE": waived from that standing on; "" = never waived
+};
+
+// major_requirements.json: rules for one program, with its versions.
+struct MajorRules {
+    std::string               program;              // "Computer Science, B.S."
+    double                    creditsRequired = 0;
+    int                       minUpperLevelAtUmb = 0;
+    std::string               upperLevelNote;
+    double                    minMajorGpa = 0;
+    std::string               majorGpaNote;
+    std::vector<MajorVersion> versions;
+
+    // General education for this program (same for every version).
+    std::string                           distributionProgram;  // which DistributionRule program applies
+    std::vector<std::vector<std::string>> genEdCourses;         // e.g. {{"ENGL101"}, {"ENGL102"}}
+    std::vector<RequirementSlot>          genEdSlots;
+};

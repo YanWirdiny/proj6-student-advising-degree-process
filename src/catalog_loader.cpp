@@ -1,8 +1,10 @@
 #include "catalog_loader.h"
 #include "course_code.h"
+#include "terms.h"
 #include <fstream>
 #include <functional>
 #include <map>
+#include <set>
 #include <nlohmann/json.hpp>
 
 using namespace std;
@@ -180,6 +182,118 @@ bool checkCourseReferences(const Courses& catalog, vector<string>& errors) {
             errors.push_back(code + ": prerequisites form a cycle");
             ok = false;
         }
+    return ok;
+}
+
+static double numberField(const json& item, const string& key) {
+    return item.contains(key) && item[key].is_number() ? item[key].get<double>() : 0;
+}
+
+// [["CS110"], ["CS451", "CS651"]] -> normalized lists; bad codes and empty items reported.
+static vector<vector<string>> itemList(const json& version, const string& key, const string& where,
+                                       vector<string>& errors) {
+    vector<vector<string>> out;
+    if (!version.contains(key) || !version[key].is_array()) {
+        errors.push_back(where + ": missing \"" + key + "\" list");
+        return out;
+    }
+    for (const json& item : version[key]) {
+        vector<string> alternatives;
+        if (item.is_array())
+            for (const json& c : item)
+                if (c.is_string() && !normalizeCode(c.get<string>()).empty())
+                    alternatives.push_back(normalizeCode(c.get<string>()));
+        if (alternatives.empty() || !item.is_array() || alternatives.size() != item.size())
+            errors.push_back(where + " " + key + ": bad item " + item.dump());
+        else
+            out.push_back(alternatives);
+    }
+    return out;
+}
+
+static ElectiveRule electiveRule(const json& version, const string& key) {
+    ElectiveRule rule;
+    if (!version.contains(key) || !version[key].is_object()) return rule;
+    const json& r = version[key];
+    rule.count = static_cast<int>(numberField(r, "count"));
+    rule.note  = stringField(r, "note");
+    for (const string& code : stringList(r, "from")) rule.from.push_back(normalizeCode(code));
+    return rule;
+}
+
+bool loadMajorRules(const string& path, MajorRules& out, vector<string>& errors) {
+    json doc;
+    if (!readJson(path, doc, errors)) return false;
+
+    out = MajorRules{};
+    out.program            = stringField(doc, "program");
+    out.creditsRequired    = numberField(doc, "credits_required");
+    out.minUpperLevelAtUmb = static_cast<int>(numberField(doc, "min_upper_level_at_umb"));
+    out.upperLevelNote     = stringField(doc, "upper_level_note");
+    out.minMajorGpa        = numberField(doc, "min_major_gpa");
+    out.majorGpaNote       = stringField(doc, "major_gpa_note");
+
+    if (doc.contains("gen_ed") && doc["gen_ed"].is_object()) {
+        const json& ge = doc["gen_ed"];
+        out.distributionProgram = stringField(ge, "distribution_program");
+        out.genEdCourses        = itemList(ge, "courses", path + " gen_ed", errors);
+        if (ge.contains("slots") && ge["slots"].is_array())
+            for (const json& slot : ge["slots"]) {
+                RequirementSlot r{ stringField(slot, "code"), stringField(slot, "title"), stringField(slot, "note"),
+                                   stringField(slot, "waived_from_standing") };
+                if (r.code.empty()) errors.push_back(path + " gen_ed: slot without a code");
+                else                out.genEdSlots.push_back(r);
+            }
+    }
+
+    for (const json& entry : arrayAt(doc, "versions", path, errors)) {
+        MajorVersion v;
+        v.id             = stringField(entry, "id");
+        v.label          = stringField(entry, "label");
+        v.declaredFrom   = stringField(entry, "declared_from");
+        v.declaredBefore = stringField(entry, "declared_before");
+        v.capstone       = normalizeCode(stringField(entry, "capstone"));
+        if (v.id.empty()) {
+            errors.push_back(path + ": version without an id");
+            continue;
+        }
+        string where = path + " " + v.id;
+        v.core             = itemList(entry, "core", where, errors);
+        v.mathScience      = itemList(entry, "math_science", where, errors);
+        v.electives        = electiveRule(entry, "electives");
+        v.scienceElectives = electiveRule(entry, "science_electives");
+        out.versions.push_back(v);
+    }
+    return true;
+}
+
+bool checkMajorReferences(const Courses& catalog, const MajorRules& rules, vector<string>& errors) {
+    bool ok = true;
+    auto check = [&](const string& version, const string& code) {
+        if (!catalog.contains(code)) {
+            errors.push_back(version + ": major rules name unknown course " + code);
+            ok = false;
+        }
+    };
+    for (const auto& item : rules.genEdCourses) for (const string& c : item) check("gen_ed", c);
+    static const set<string> kStandings = { "FRESHMAN", "SOPHOMORE", "JUNIOR", "SENIOR" };
+    for (const RequirementSlot& slot : rules.genEdSlots)
+        if (!slot.waivedFromStanding.empty() && !kStandings.count(slot.waivedFromStanding)) {
+            errors.push_back("gen_ed slot " + slot.code + ": unknown standing \"" + slot.waivedFromStanding + "\"");
+            ok = false;
+        }
+    for (const MajorVersion& v : rules.versions) {
+        for (const auto& item : v.core)        for (const string& c : item) check(v.id, c);
+        for (const auto& item : v.mathScience) for (const string& c : item) check(v.id, c);
+        for (const string& c : v.electives.from)        check(v.id, c);
+        for (const string& c : v.scienceElectives.from) check(v.id, c);
+        if (!v.capstone.empty()) check(v.id, v.capstone);
+        for (const string& term : { v.declaredFrom, v.declaredBefore })
+            if (!term.empty() && !isValidTerm(term)) {
+                errors.push_back(v.id + ": bad term id \"" + term + "\" (expected e.g. 2023SP)");
+                ok = false;
+            }
+    }
     return ok;
 }
 

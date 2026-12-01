@@ -15,7 +15,13 @@ export interface Course {
   termsOffered?: string[];
 }
 
-export interface Term { id: string; label: string; year: number; isCurrent: boolean }
+export interface Term {
+  id: string;            // "2026FA"
+  label: string;         // "Fall 2026"
+  year: number;          // 1.. the student's year, counted from the first course's academic year
+  academicYear: string;  // "2026–27"
+  isCurrent: boolean;
+}
 
 export interface PlanEntry {
   id: string;
@@ -32,13 +38,16 @@ export interface RequirementItem {
   credits: number | null;
   status: Status;
   isPlaceholder: boolean;
+  auditOnly: boolean;
+  note: string;
 }
 
 export interface RequirementGroup { id: Group; name: string; done: number; total: number; items: RequirementItem[] }
 
 export interface DashboardSummary {
-  student: { name: string; initials: string; program: string; standing: string; expectedGrad: string };
+  student: { name: string; firstName: string; initials: string; program: string; standing: string; expectedGrad: string };
   creditsEarned: number;
+  creditsInProgress: number;
   creditsRequired: number;
   gpa: number | null;
   requirementsLeft: number;
@@ -57,4 +66,50 @@ export interface SearchQuery {
   group?: Group;
   subject?: string;
   limit?: number;
+}
+
+// ---- GET /api/me, POST /api/me/audit (doc/data-contract.md) ----
+
+export interface AuditRecord {
+  code: string;
+  term: string;        // "2026FA"
+  termLabel: string;   // "Fall 2026"
+  credits: number;
+  grade: string;       // "" while in progress; "T" for transfer
+  status: "done" | "in_progress";
+  source: "UMB" | "TRANSFER" | "AP";
+  title: string;
+}
+
+export interface Me {
+  student: {
+    name: string;
+    schoolId: string;
+    major: string;
+    programCode: string;
+    catalogYear: string;
+    catalogYearLabel: string;
+    entryTerm: string;
+    standing: string;
+  };
+  totals: {
+    creditsEarned: number;
+    creditsInProgress: number;
+    gpa: number | null;
+    reported: { creditsEarned: number | null; creditsInProgress: number | null; gpa: number | null };
+  };
+  records: AuditRecord[];
+  requirements: { title: string; status: Status }[];
+  warnings: string[];
+}
+
+// ---- GET /api/me/dashboard ----
+export interface Dashboard {
+  summary: DashboardSummary;
+  terms: Term[];
+  plan: PlanEntry[];
+  courses: Record<string, Course>;
+  requirements: RequirementGroup[];
+  version: { id: string; label: string };
+  warnings: string[];
 }

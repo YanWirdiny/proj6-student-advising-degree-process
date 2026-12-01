@@ -4,6 +4,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include "courses.h"
+#include "student_store.h"
 #include "types.h"
 using namespace std;
 using json = nlohmann::json;
@@ -13,11 +14,13 @@ struct AppData {
     Courses                  catalog;
     vector<GenEdRequirement> genEd;
     vector<DistributionRule> distributionRules;
+    MajorRules               majorRules;
     vector<string>           dataErrors;   // every problem found while loading (see doc/data-contract.md)
 };
 
 // Loads the data files from `dataDir` (the folder that holds cs_courses.json,
-// gen_ed_requirements.json and course_details.json) in the order the contract defines.
+// gen_ed_requirements.json, course_details.json and major_requirements.json) in the order
+// the contract defines.
 AppData loadAppData(const string& dataDir);
 
 // Response bodies, kept as plain functions so tests can check them without HTTP.
@@ -49,3 +52,16 @@ json searchJson(const AppData& app, const SearchParams& params);
 
 // Attaches every /api route to `server`. `app` must outlive the server.
 void registerRoutes(httplib::Server& server, const AppData& app);
+
+// ---- the current student (degree-audit upload) ----
+
+// Largest accepted upload. Degree audits are a few hundred KB.
+constexpr size_t kMaxAuditBytes = 5 * 1024 * 1024;
+
+// GET /api/me body: the parsed audit, what the backend computes from it, and every warning
+// (parser guesses + mismatches with the audit's own totals).
+json meJson(const AuditData& audit);
+
+// Attaches POST /api/me/audit, GET /api/me, DELETE /api/me/audit and GET /api/me/dashboard.
+// `app` and `store` must outlive the server.
+void registerStudentRoutes(httplib::Server& server, const AppData& app, StudentStore& store);
