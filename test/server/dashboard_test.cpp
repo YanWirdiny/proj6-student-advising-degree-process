@@ -6,7 +6,7 @@
 using namespace std;
 
 static const AppData& realApp() {
-    static const AppData app = loadAppData(PROJECT_DIR);
+    static const AppData app = loadAppData(CATALOG_DIR);
     return app;
 }
 

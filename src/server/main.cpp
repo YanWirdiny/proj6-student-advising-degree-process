@@ -6,13 +6,13 @@
 using namespace std;
 
 // Usage: advisor [--data DIR] [--web DIR] [--port N] [--student FILE]
-//   --data     folder with the JSON data files       (default: current folder)
+//   --data     folder with the catalog JSON files    (default: catalog)
 //   --web      built frontend to serve (web/dist)     (default: web/dist; skipped if missing)
 //   --port     port on 127.0.0.1                      (default: 8080)
 //   --student  where the parsed degree audit is kept  (default: data/student.json, git-ignored)
 int main(int argc, char* argv[]) {
     cout << unitbuf;   // print log lines immediately (the server runs until killed)
-    string dataDir = ".";
+    string dataDir = "catalog";
     string webDir  = "web/dist";
     int    port    = 8080;
     string studentFile = "data/student.json";

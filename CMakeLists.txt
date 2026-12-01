@@ -16,10 +16,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(json)
 
-# ---- Backend (src/*): the advising logic. Never includes scraper code. ----
-file(GLOB BACKEND_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+# ---- Backend: the advising logic. Never includes scraper or server code. ----
+#   src/catalog  courses, course codes, terms, major rules, JSON loading
+#   src/student  the student's records and the degree-audit parser
+#   src/advisor  requirement status (the Advisor)
+file(GLOB BACKEND_SOURCES CONFIGURE_DEPENDS src/catalog/*.cpp src/student/*.cpp src/advisor/*.cpp)
 add_library(backend ${BACKEND_SOURCES})
-target_include_directories(backend PUBLIC src)
+# All three folders are include paths, so #include "courses.h" works from anywhere.
+target_include_directories(backend PUBLIC src/catalog src/student src/advisor)
 target_link_libraries(backend PRIVATE nlohmann_json::nlohmann_json)
 
 # ---- Web server (src/server/*): the "advisor" program, HTTP API over the backend ----
@@ -47,7 +51,7 @@ target_link_libraries(advisor server_lib)
 file(GLOB SCRAPER_SOURCES CONFIGURE_DEPENDS src/scraper/*.cpp)
 list(REMOVE_ITEM SCRAPER_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/scraper/main.cpp)
 add_library(scraper_lib ${SCRAPER_SOURCES})
-target_include_directories(scraper_lib PUBLIC src/scraper src)
+target_include_directories(scraper_lib PUBLIC src/scraper src/catalog)   # types.h lives in src/catalog
 
 find_package(CURL REQUIRED)
 target_link_libraries(scraper_lib PUBLIC CURL::libcurl)
@@ -66,14 +70,15 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 include(GoogleTest)
 
-# Backend tests: test/*_test.cpp, each its own executable linked to the backend
-file(GLOB BACKEND_TESTS CONFIGURE_DEPENDS test/*_test.cpp)
+# Backend tests: test/{catalog,student,advisor}/*_test.cpp, each its own executable
+file(GLOB BACKEND_TESTS CONFIGURE_DEPENDS test/catalog/*_test.cpp test/student/*_test.cpp test/advisor/*_test.cpp)
 foreach(test_src ${BACKEND_TESTS})
     get_filename_component(test_name ${test_src} NAME_WE)
     add_executable(${test_name} ${test_src})
     target_link_libraries(${test_name} backend GTest::gtest_main)
-    # lets tests open the real JSON files at the project root
-    target_compile_definitions(${test_name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+    # CATALOG_DIR: the real JSON files in catalog/; PROJECT_DIR: test/fixtures and the rest of the repo
+    target_compile_definitions(${test_name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}"
+                                                    CATALOG_DIR="${CMAKE_SOURCE_DIR}/catalog")
     gtest_discover_tests(${test_name})
 endforeach()
 
@@ -83,7 +88,8 @@ foreach(test_src ${SERVER_TESTS})
     get_filename_component(test_name ${test_src} NAME_WE)
     add_executable(${test_name} ${test_src})
     target_link_libraries(${test_name} server_lib GTest::gtest_main)
-    target_compile_definitions(${test_name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}")
+    target_compile_definitions(${test_name} PRIVATE PROJECT_DIR="${CMAKE_SOURCE_DIR}"
+                                                    CATALOG_DIR="${CMAKE_SOURCE_DIR}/catalog")
     gtest_discover_tests(${test_name})
 endforeach()
 

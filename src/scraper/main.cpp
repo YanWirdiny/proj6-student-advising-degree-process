@@ -11,8 +11,8 @@ int main() {
     GenEdExtractor        genEdExtractor;
     DistributionExtractor distExtractor;
     DistributionCourseExtractor distCourseExtractor;
-    CourseStorage         storage("cs_courses.json");
-    RequirementStorage    reqStorage("gen_ed_requirements.json");
+    CourseStorage         storage("catalog/cs_courses.json");
+    RequirementStorage    reqStorage("catalog/gen_ed_requirements.json");
 
     std::vector<Seed> seeds = getSeeds();
     std::cout << "Crawling " << seeds.size() << " seeds...\n";
@@ -65,6 +65,6 @@ int main() {
 
     storage.save();
     reqStorage.save();
-    std::cout << "Saved cs_courses.json and gen_ed_requirements.json\n";
+    std::cout << "Saved catalog/cs_courses.json and catalog/gen_ed_requirements.json\n";
     return 0;
 }

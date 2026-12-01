@@ -11,9 +11,9 @@ static string writeFile(const string& name, const string& content) {
     return path;
 }
 
-static const string kRealCs    = string(PROJECT_DIR) + "/cs_courses.json";
-static const string kRealGenEd = string(PROJECT_DIR) + "/gen_ed_requirements.json";
-static const string kRealDetails = string(PROJECT_DIR) + "/course_details.json";
+static const string kRealCs    = string(CATALOG_DIR) + "/cs_courses.json";
+static const string kRealGenEd = string(CATALOG_DIR) + "/gen_ed_requirements.json";
+static const string kRealDetails = string(CATALOG_DIR) + "/course_details.json";
 
 // Small files shaped like the real ones, with the overlaps the real data has.
 static const char* kCsJson = R"json({
@@ -407,7 +407,7 @@ TEST(CheckCourseReferencesTest, RealFilesAreClean) {
 
 // ==================== loadMajorRules / checkMajorReferences ====================
 
-static const string kRealMajor = string(PROJECT_DIR) + "/major_requirements.json";
+static const string kRealMajor = string(CATALOG_DIR) + "/major_requirements.json";
 
 TEST(LoadMajorRulesTest, RealFile) {
     MajorRules rules;

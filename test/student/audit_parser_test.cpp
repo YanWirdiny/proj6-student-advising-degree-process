@@ -156,7 +156,7 @@ TEST(AuditParserTest, OldTransferGradeAndWinterTerm) {
 // ==================== into the Advisor ====================
 
 TEST(AuditParserTest, AdvisorReadsThePseudoAudit) {
-    string dir = PROJECT_DIR;
+    string dir = CATALOG_DIR;
     Courses catalog;
     MajorRules rules;
     vector<string> errors;

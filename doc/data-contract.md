@@ -34,7 +34,8 @@ Legend used below: ✅ available now · 🔧 data exists, backend code pending �
 
 ## 1. Data files (scraper / maintainers → backend)
 
-One owner per file. A file is only ever written by its owner.
+One owner per file. A file is only ever written by its owner. The four catalog files live in `catalog/`; the
+`advisor` server reads them from there (`--data catalog`, the default).
 
 | File | Owner | Loaded by |
 |---|---|---|
@@ -117,7 +118,7 @@ scraped value is kept.
   ]
 }
 ```
-Maps 1:1 onto `StudentInfo` and `CourseRecord` (`src/student.h`). `status`: `COMPLETED` |
+Maps 1:1 onto `StudentInfo` and `CourseRecord` (`src/student/student.h`). `status`: `COMPLETED` |
 `IN_PROGRESS`; `source`: `UMB` | `TRANSFER` | `AP`. Completed needs a grade; in progress must not
 have one (same rules as `Student::addRecord`).
 

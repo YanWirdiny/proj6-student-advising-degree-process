@@ -278,7 +278,7 @@ TEST(AdvisorRealDataTest, ShapeOfTheCsDegree) {
     Courses catalog;
     MajorRules rules;
     vector<string> errors;
-    string dir = PROJECT_DIR;
+    string dir = CATALOG_DIR;
     loadCourses(dir + "/cs_courses.json", dir + "/gen_ed_requirements.json", catalog, errors);
     loadCourseDetails(dir + "/course_details.json", catalog, errors);
     loadMajorRules(dir + "/major_requirements.json", rules, errors);

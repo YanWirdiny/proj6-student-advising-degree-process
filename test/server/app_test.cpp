@@ -9,7 +9,7 @@ using namespace std;
 
 // Loading the real data once is enough for every test here.
 static const AppData& realApp() {
-    static const AppData app = loadAppData(PROJECT_DIR);
+    static const AppData app = loadAppData(CATALOG_DIR);
     return app;
 }
 

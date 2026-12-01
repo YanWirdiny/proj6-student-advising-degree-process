@@ -107,7 +107,7 @@ getSeeds() → [filter CS_COURSE] → Fetcher.fetch(url)
           → HtmlParser.extractText(html)
           → CourseExtractor.extract(text)
           → CourseStorage.add(courses)
-          → CourseStorage.save()  →  cs_courses.json
+          → CourseStorage.save()  →  catalog/cs_courses.json
 ```
 
 ---
