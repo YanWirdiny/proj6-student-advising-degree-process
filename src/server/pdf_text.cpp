@@ -1,9 +1,10 @@
 #include "pdf_text.h"
+
 #include <cerrno>
-#include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
+#include <cstdio>
+#include <memory>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -11,71 +12,149 @@ using namespace std;
 
 extern char** environ;
 
+using TempFile = unique_ptr<FILE, decltype(&fclose)>;
+
 bool looksLikePdf(const string& bytes) {
     return bytes.compare(0, 5, "%PDF-") == 0;
 }
 
-// Writes `bytes` to a new private temp file (mode 0600) and returns its path, or "" on failure.
-static string writeTempPdf(const string& bytes) {
-    const char* dir = getenv("TMPDIR");
-    string path = string(dir && *dir ? dir : "/tmp") + "/advisor-audit-XXXXXX.pdf";
-    int fd = mkstemps(path.data(), 4);   // replaces the XXXXXX; 4 = length of ".pdf"
-    if (fd < 0) return "";
-    size_t written = 0;
-    while (written < bytes.size()) {
-        ssize_t n = write(fd, bytes.data() + written, bytes.size() - written);
-        if (n <= 0) { close(fd); unlink(path.c_str()); return ""; }
-        written += static_cast<size_t>(n);
+// Keep the temporary file open; never reopen it by pathname.
+static TempFile writeTempPdf(const string& bytes) {
+    TempFile file(tmpfile(), &fclose);
+    if (!file) return file;
+
+    const int fd = fileno(file.get());
+    if (fd < 0 || fchmod(fd, S_IRUSR | S_IWUSR) != 0) {
+        file.reset();
+        return file;
     }
-    close(fd);
-    return path;
+
+    if (fwrite(bytes.data(), 1, bytes.size(), file.get()) != bytes.size()
+        || fflush(file.get()) != 0
+        || fseek(file.get(), 0, SEEK_SET) != 0) {
+        file.reset();
+    }
+
+    return file;
 }
 
 bool pdfToText(const string& pdfBytes, string& text, string& error) {
     text.clear();
-    if (!looksLikePdf(pdfBytes)) { error = "the file is not a PDF"; return false; }
+    error.clear();
 
-    string path = writeTempPdf(pdfBytes);
-    if (path.empty()) { error = "could not write a temporary file"; return false; }
+    if (!looksLikePdf(pdfBytes)) {
+        error = "the file is not a PDF";
+        return false;
+    }
 
-    // Run pdftotext directly (no shell), reading its output through a pipe.
+    auto input = writeTempPdf(pdfBytes);
+    if (!input) {
+        error = "could not write a temporary file";
+        return false;
+    }
+
     int out[2];
-    if (pipe(out) != 0) { unlink(path.c_str()); error = "could not create a pipe"; return false; }
+    if (pipe(out) != 0) {
+        error = "could not create a pipe";
+        return false;
+    }
 
     posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addclose(&actions, out[0]);
-    posix_spawn_file_actions_addclose(&actions, out[1]);
+    int setup = posix_spawn_file_actions_init(&actions);
+    if (setup != 0) {
+        close(out[0]);
+        close(out[1]);
+        error = "could not initialize PDF conversion";
+        return false;
+    }
 
-    string arg0 = "pdftotext", layout = "-layout", enc = "-enc", utf8 = "UTF-8", dash = "-";
-    char* argv[] = { arg0.data(), layout.data(), enc.data(), utf8.data(), path.data(), dash.data(), nullptr };
+    const int inputFd = fileno(input.get());
 
-    pid_t pid;
-    int spawned = posix_spawnp(&pid, "pdftotext", &actions, nullptr, argv, environ);
+    setup = posix_spawn_file_actions_adddup2(
+        &actions, inputFd, STDIN_FILENO);
+
+    if (setup == 0) {
+        setup = posix_spawn_file_actions_adddup2(
+            &actions, out[1], STDOUT_FILENO);
+    }
+    if (setup == 0) {
+        setup = posix_spawn_file_actions_addclose(&actions, out[0]);
+    }
+    if (setup == 0 && out[1] != STDOUT_FILENO) {
+        setup = posix_spawn_file_actions_addclose(&actions, out[1]);
+    }
+    if (setup == 0 && inputFd != STDIN_FILENO) {
+        setup = posix_spawn_file_actions_addclose(&actions, inputFd);
+    }
+
+    if (setup != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        close(out[0]);
+        close(out[1]);
+        error = "could not configure PDF conversion";
+        return false;
+    }
+
+    string command = "pdftotext";
+    string layout = "-layout";
+    string encoding = "-enc";
+    string utf8 = "UTF-8";
+    string dash = "-";
+
+    char* argv[] = {
+        command.data(), layout.data(), encoding.data(),
+        utf8.data(), dash.data(), dash.data(), nullptr
+    };
+
+    pid_t pid = -1;
+    const int spawned = posix_spawnp(
+        &pid, command.c_str(), &actions, nullptr, argv, environ);
+
     posix_spawn_file_actions_destroy(&actions);
     close(out[1]);
+    input.reset();
 
     if (spawned != 0) {
         close(out[0]);
-        unlink(path.c_str());
-        error = "pdftotext was not found: install Poppler (brew install poppler)";
+        error = spawned == ENOENT
+            ? "pdftotext was not found: install Poppler"
+            : "could not start pdftotext";
         return false;
     }
 
+    bool readFailed = false;
     char buffer[8192];
-    ssize_t n;
-    while ((n = read(out[0], buffer, sizeof buffer)) > 0) text.append(buffer, static_cast<size_t>(n));
+
+    while (true) {
+        const ssize_t n = read(out[0], buffer, sizeof buffer);
+        if (n > 0) {
+            text.append(buffer, static_cast<size_t>(n));
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            readFailed = true;
+            break;
+        }
+    }
     close(out[0]);
 
     int status = 0;
-    waitpid(pid, &status, 0);
-    unlink(path.c_str());
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
 
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        error = "pdftotext could not read this PDF";
+    if (readFailed || waited < 0) {
         text.clear();
+        error = "could not collect PDF conversion output";
         return false;
     }
+
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        text.clear();
+        error = "pdftotext could not read this PDF";
+        return false;
+    }
+
     return true;
 }

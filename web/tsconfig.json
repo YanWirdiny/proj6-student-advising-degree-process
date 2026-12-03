@@ -17,7 +17,8 @@
     "types": [
       "vite/client"
     ],
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
     "src",
