@@ -91,6 +91,16 @@ TEST(StudentTest, InProgressIsTakingNotPassed) {
     EXPECT_DOUBLE_EQ(s.creditsInProgress(), 4);
 }
 
+//New test
+TEST(StudentTest, RepeatedPassedCourseCountsCreditsOnce) {
+    Student s = makeStudent();
+
+    ASSERT_TRUE(s.addRecord(done("CS110", "Fall 2024", "B", 4)));
+    ASSERT_TRUE(s.addRecord(done("CS110", "Spring 2025", "A", 4)));
+
+    EXPECT_DOUBLE_EQ(s.creditsCompleted(), 4);
+}
+
 TEST(StudentTest, TransferDetection) {
     Student s = makeStudent();
     s.addRecord(done("CS110", "Fall 2024", "A"));
