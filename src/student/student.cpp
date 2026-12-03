@@ -106,3 +106,25 @@ double Student::gpa() const {
     }
     return credits > 0 ? points / credits : -1;
 }
+
+double Student::gpaForCourses(const vector<string>& codes) const {
+    set<string> selected;
+
+    for (const auto& code : codes)
+        selected.insert(normalizeCode(code));
+
+    double points = 0, credits = 0;
+
+    for (const auto& r : records_) {
+        if (!selected.count(r.code)) continue;
+        if (r.status != CourseStatus::COMPLETED || r.source != CourseSource::UMB) continue;
+
+        auto it = kGradePoints.find(r.grade);
+        if (it == kGradePoints.end()) continue;
+
+        points += it->second * r.credits;
+        credits += r.credits;
+    }
+
+    return credits > 0 ? points / credits : -1;
+}
