@@ -320,6 +320,7 @@ classDiagram
     +creditsInProgress() double
     +standing() ClassStanding
     +gpa() double
+    +gpaForCourses(codes) double
   }
 
   class Grades {
