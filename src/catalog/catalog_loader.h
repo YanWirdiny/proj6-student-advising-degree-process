@@ -19,6 +19,25 @@ using namespace std;
 bool loadCourses(const string& csCoursesPath, const string& genEdPath,
                  Courses& out, vector<string>& errors);
 
+// course_details.json (hand-maintained, never written by the scraper) -> title, credits,
+// prereqs, coreqs and note for each course, merged into `out`. Call after loadCourses so
+// these details land on the scraped courses; courses only listed here (e.g. CS341L) are added.
+// Returns false when the file cannot be read or parsed.
+bool loadCourseDetails(const string& detailsPath, Courses& out, vector<string>& errors);
+
+// Every prereq and coreq must name a course in the catalog, and prerequisites must not
+// form a cycle (a course that, through its chain, requires itself). Returns true when clean.
+bool checkCourseReferences(const Courses& catalog, vector<string>& errors);
+
+// major_requirements.json (hand-maintained) -> the major's rules and versions. Codes are
+// normalized; malformed versions or items are reported and skipped.
+// Returns false when the file cannot be read or parsed.
+bool loadMajorRules(const string& path, MajorRules& out, vector<string>& errors);
+
+// Every code the major rules name (core, electives, math/science, capstone) must be in the
+// catalog, and version date ranges must use valid term ids. Returns true when clean.
+bool checkMajorReferences(const Courses& catalog, const MajorRules& rules, vector<string>& errors);
+
 // gen_ed_requirements.json "gen_ed" -> requirements, course codes normalized.
 vector<GenEdRequirement> loadGenEd(const string& genEdPath, vector<string>& errors);
 

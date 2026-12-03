@@ -24,7 +24,8 @@ struct StudentInfo {
     string major;          
     string catalogYear;       
     string entryTerm;          
-    double auditCredits = 0;  
+    double auditCredits = 0;
+    string declaredTerm;   // term the major was declared, e.g. "2023FA"; picks the major version
 };
 
 // A student's course history. The record list is the single source of truth:
@@ -51,6 +52,11 @@ public:
     double        creditsCompleted()  const;
     double        creditsInProgress() const;
     ClassStanding standing()          const;
+
+    // UMass Boston GPA: grade points / graded credits over completed UMB courses with a letter
+    // grade (transfer, P, W, I carry no points). Every attempt counts; the university's repeat
+    // policy is not modelled yet. Returns -1 when there is no graded UMB credit.
+    double        gpa()               const;
 
 private:
     StudentInfo               info_;

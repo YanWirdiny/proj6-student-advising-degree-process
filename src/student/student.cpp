@@ -94,3 +94,15 @@ ClassStanding Student::standing() const {
     if (credits >= 30) return ClassStanding::SOPHOMORE;
     return ClassStanding::FRESHMAN;
 }
+
+double Student::gpa() const {
+    double points = 0, credits = 0;
+    for (const auto& r : records_) {
+        if (r.status != CourseStatus::COMPLETED || r.source != CourseSource::UMB) continue;
+        auto it = kGradePoints.find(r.grade);
+        if (it == kGradePoints.end()) continue;
+        points  += it->second * r.credits;
+        credits += r.credits;
+    }
+    return credits > 0 ? points / credits : -1;
+}

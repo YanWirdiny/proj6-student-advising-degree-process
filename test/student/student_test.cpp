@@ -110,3 +110,32 @@ TEST(StudentTest, StandingFromCredits) {
         s.addRecord(done("CS" + to_string(100 + i), "Fall 2024", "B"));    // 60 credits
     EXPECT_EQ(s.standing(), ClassStanding::JUNIOR);
 }
+
+// ---- GPA ----
+
+TEST(StudentGpaTest, WeightedByCredits) {
+    Student s = makeStudent();
+    s.addRecord(done("CS110", "2024FA", "A", 4));    // 16 points
+    s.addRecord(done("ENGL101", "2024FA", "B", 3));  //  9 points
+    EXPECT_NEAR(s.gpa(), 25.0 / 7.0, 1e-9);
+}
+
+TEST(StudentGpaTest, IgnoresTransferPassAndInProgress) {
+    Student s = makeStudent();
+    s.addRecord(done("CS110", "2024FA", "A", 4));
+    s.addRecord(done("ENGL101", "2024FA", "P", 3));
+    s.addRecord({ "MATH140", "2023FA", "T", 4, CourseStatus::COMPLETED, CourseSource::TRANSFER });
+    s.addRecord(taking("CS210", "2025SP", 4));
+    EXPECT_DOUBLE_EQ(s.gpa(), 4.0);
+}
+
+TEST(StudentGpaTest, FailCountsZeroPoints) {
+    Student s = makeStudent();
+    s.addRecord(done("CS110", "2024FA", "F", 4));
+    s.addRecord(done("CS110", "2025SP", "A", 4));   // repeat: both attempts count for now
+    EXPECT_DOUBLE_EQ(s.gpa(), 2.0);
+}
+
+TEST(StudentGpaTest, NoGradedCredit) {
+    EXPECT_EQ(makeStudent().gpa(), -1);
+}

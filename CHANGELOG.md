@@ -1,15 +1,159 @@
 # Change Log
-All notable changes to this project will be documented in this file.
- 
+All notable changes to this project are documented in this file.
+
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
-and this project adheres to [Semantic Versioning](http://semver.org/).
- 
-## [Unreleased] - 2026-11-24
- 
-Branch `yanmoise/story-8-storing-student`. Separates the scraper from the advising backend
-and adds the backend's course catalog, loaded from the JSON files the scraper wrote.
-After pulling, re-run `cmake` once: the source layout and target names changed (see Changed).
- 
+and this project adheres to [Semantic Versioning](http://semver.org/). While the version is below
+1.0.0, a minor version (0.x.0) may change file layouts and interfaces; upgrade notes say what to do.
+
+Each version lists the commits it covers. Sections: **Added** for new features, **Changed** for
+changes to existing behavior, **Fixed** for bug fixes, **Removed**, **Security**, and
+**Known issues** for limitations at the time of the version.
+
+## [Unreleased]
+
+Documentation rewritten so the repository explains itself.
+
+### Changed
+- `README.md` rewritten: what the project does, how it answers each question of the assignment
+  brief, architecture, folder layout, requirements, build, run, test, privacy and known
+  limitations.
+- `doc/data-contract.md` restructured: summary, table of contents, notes, and for every data file
+  and endpoint an example followed by a definitions table. Adds ownership, a glossary, numbered
+  data quality rules (Q1 to Q13), service levels, security and privacy, known gaps and change
+  management. Status is written as Implemented or Planned.
+- `doc/data-contract.md` corrected where it no longer matched the code: the format of
+  `data/student.json`, the `gen_ed` block of `major_requirements.json`, the dashboard `terms`, and
+  the fields that are loaded but not enforced yet.
+- `doc/UML.md` rewritten for the whole project in Mermaid: component diagram, class diagrams for
+  catalog, student and audit, Advisor, server, scraper and frontend modules, and sequence diagrams
+  for server startup, audit upload and the dashboard. The previous version covered the scraper only.
+
+### Added
+- `doc/project-brief.md`: the original assignment text, moved unchanged from the README.
+
+## [0.4.0] - 2026-11-30
+
+Files reorganized by subject. Commits: `c5276f4`, `bc42137`.
+
+**Upgrade notes:** re-run `cmake -S . -B build` (the source folders changed), and close editor tabs
+of moved files so an old tab cannot recreate a file at its former path.
+
+### Changed
+- The four catalog JSON files moved to `catalog/`. The scraper writes there, and `advisor` reads
+  from there by default (`--data catalog`).
+- Backend sources grouped by subject: `src/catalog` (courses, codes, terms, major rules, loaders),
+  `src/student` (student, audit parser), `src/advisor`. Tests mirror the same folders.
+- All moves made with `git mv`, so file history follows each file.
+- CMake lists the three backend folders as include paths, so no `#include` changed. Tests get
+  `CATALOG_DIR` for the catalog files, next to `PROJECT_DIR`.
+
+## [0.3.0] - 2026-11-30
+
+Degree rules, the Advisor, degree-audit upload, the dashboard and the plan tree. Commit: `f7f6302`.
+
+**Upgrade notes:** install Poppler (`brew install poppler`) to upload audits.
+
+### Added
+- `major_requirements.json` (hand-maintained), from the CS department page: the two versions of the
+  major (declared before Spring 2023, and Spring 2023 or later), core courses with alternatives
+  ("CS451 or CS651"), 2 CS electives, math and science courses, science electives, 120 credits to
+  graduate, and general education (required courses, distribution program, audit-only
+  requirements).
+- First-Year Seminar waived from Sophomore standing (`waived_from_standing`), unless the audit
+  gives its own verdict.
+- `terms`: term ids (`2026FA`), ordering, labels, conversion from audit terms (`26FL`, `2024FL`),
+  current term, next regular term, academic year.
+- `major`: `versionFor` picks the major version for a student; `satisfiesItem`.
+- `Student::gpa()`: UMB GPA from letter grades, weighted by credits. `StudentInfo::declaredTerm`.
+- **Advisor** (`auditStudent`): status of every requirement in four groups (Major Core,
+  Mathematics and Science, General Education, Electives). Each course counts once inside the major;
+  distribution areas are filled per area first; leftover courses become free electives; `FREE`
+  slots cover the credits still missing; audit-only requirements take the audit's verdict.
+- **Degree-audit parser** (`parseAuditText`): name, student number, program, catalog year, every
+  course line (transfers, in progress, duplicates across sections), requirement verdicts, and the
+  audit's own totals. `crossCheck` compares computed credits and GPA with the audit's.
+- `pdfToText`: runs `pdftotext -layout` without a shell on a private temporary file, deleted
+  right after.
+- `StudentStore`: keeps the parsed audit in memory and in `data/student.json`; thread-safe; saves
+  through a temporary file and rename.
+- Endpoints: `POST /api/me/audit` (upload, 5 MB limit), `GET /api/me`, `DELETE /api/me/audit`,
+  `GET /api/me/dashboard`.
+- **Degree Audit page**: drop zone (drag, click or keyboard), parsed results with cross-check marks,
+  requirement verdicts, course table, replace and remove.
+- **Dashboard page**: welcome header, credits / GPA / requirements-left cards, Full Degree
+  Requirements card with four columns and status tabs, "upload your audit" card when none exists.
+- **Plan tree**: `layoutTree` computes lanes, bands and prerequisite edges (a chain stays in one
+  lane; edges into unfinished courses are dashed); `plan-tree.ts` draws it as SVG with year and
+  term headers and a NOW marker.
+- Hash routing in the frontend (`#/`, `#/audit`); the Degree Audit navbar item is enabled.
+- Synthetic test audit `test/fixtures/pseudo-audit_1.pdf` and its extracted text.
+- Tests: terms, major, Advisor, audit parser, GPA, student store, upload endpoints, dashboard
+  (C++), and 11 plan-tree layout tests run with Node's built-in test runner (`npm test`).
+
+### Changed
+- `GET /api/health` reports problems in `major_requirements.json` too.
+- The Advisor accepts an in-progress verdict for audit-only requirements (Diversity), not only done.
+
+### Security
+- The uploaded PDF is never stored; `data/` is git-ignored because it holds personal data.
+- The Degree Audit page shows only the last four digits of the student number.
+- Vitest was not adopted: the versions without known vulnerabilities do not support Node 23. The
+  frontend tests use Node's built-in test runner instead, with no added dependency.
+
+### Known issues
+- Course areas come from the scraped lists only; courses outside them (ENGL262, MUSIC106) do not
+  fill their distribution areas even when the audit counts them.
+- The audit does not print when the major was declared; the catalog year selects the version.
+- The upper-level residency rule and the 2.0 major GPA rule are loaded but not checked.
+- GPA counts every attempt of a repeated course.
+- Planning future courses (add, drag, prerequisite check) is not built.
+
+## [0.2.0] - 2026-11-26
+
+Hand-maintained course details, the HTTP server, the web frontend and course search.
+Commits: `ce5394c`, `e2d0aec`, `471a580`.
+
+**Upgrade notes:** run `npm install` in `web/` once. Start `./build/advisor` and `npm run dev`
+in `web/` (see the README).
+
+### Added
+- `course_details.json` (hand-maintained): titles, credits, prerequisites, co-requisites and notes
+  for 55 courses, including the CS341L lab. Kept in its own file because the scraper rewrites
+  `cs_courses.json` on every run and would erase hand-added data.
+- `Course::coreqs` and `Course::note`; `Courses::merge` handles both.
+- `loadCourseDetails` merges `course_details.json` into the catalog (524 courses in total).
+- `checkCourseReferences`: every prerequisite and co-requisite must exist; prerequisites must not
+  form a cycle.
+- `subjectOf` and `Courses::search`: exact code first, then code prefix, then titles whose words
+  start with every query word.
+- **`advisor` server** (cpp-httplib), on `127.0.0.1:8080`: `GET /api/health`,
+  `GET /api/courses` (search with `q`, `subject`, `group`, `limit`), `GET /api/courses/:code`,
+  JSON errors for unknown routes, and the built frontend from `web/dist`.
+- **Web frontend** in `web/` (Vite + TypeScript): page shell and navbar from the Figma design,
+  design tokens, typed API client, and the navbar course search (results dropdown, filter pills,
+  `Cmd+K` / `Ctrl+K`, Esc to close).
+- `doc/data-contract.md`: the data files and the HTTP API.
+- `doc/design/`: dashboard design export and UMB logo.
+- Tests: course details, references and cycles, search, server routes over HTTP.
+
+### Changed
+- `CMAKE_EXPORT_COMPILE_COMMANDS` turned on so the editor finds the downloaded headers.
+
+### Fixed
+- Dangling references in the course details: CS641 and MATH470 moved into notes; CS341L added as a
+  course.
+
+### Security
+- Vite pinned to 7.3.8: earlier versions let other websites read from the development server.
+- The server listens on `127.0.0.1` only.
+
+## [0.1.0] - 2026-11-24
+
+Scraper separated from the advising backend, and the backend's course catalog loaded from the JSON
+files the scraper wrote. Branch `yanmoise/story-8-storing-student`. Commits: `a4a1edc`, `1f251c3`.
+
+**Upgrade notes:** re-run `cmake` once: the source layout and target names changed (see Changed).
+
 ### Added
 - `catalog_loader.cpp` to read from both `cs_courses.json` and `gen_ed_requirements.json`.
   The only backend code that knows about JSON.
@@ -19,36 +163,33 @@ After pulling, re-run `cmake` once: the source layout and target names changed (
   - `checkLinks` reports requirements that name a course missing from the catalog.
   - Problems (missing file, invalid JSON, bad or conflicting entry) are collected in an
     error list instead of stopping the load.
-
-- `courses.cpp` : class `Courses`, the course catalog. Each course is stored once, keyed by
+- `courses.cpp`: class `Courses`, the course catalog. Each course is stored once, keyed by
   its normalized code, and can be found by any spelling (`"cs 110"`, `"CS110"`).
   - `add(course)` stores a new course; rejects malformed codes and duplicates.
   - `merge(course)` combines a course listed in more than one place: fills missing fields,
     keeps the stronger category (CS > DISTRIBUTION > GEN_ED), and rejects real conflicts
     (e.g. area MT vs NS) without changing anything.
   - `find`, `contains`, `size`, `all`, `inCategory`, `inArea` for lookups.
-
-- `student.cpp` : `Student` class and `CourseRecord` struct — a student's course history from
+- `student.cpp`: `Student` class and `CourseRecord` struct, a student's course history from
   the degree audit. Credits and class standing are always computed from the records.
 - nlohmann/json 3.11.3, downloaded by CMake like GoogleTest; used only by the backend.
 - Tests: `courses_test.cpp` (14) and `catalog_loader_test.cpp` (16), using small sample files
   and the real JSON files. 56 tests in total, all passing.
- 
+
 ### Changed
-- `struct Course` : added new variables `name`, `credits` and `prereqs`. They come after the
-  existing fields and have defaults, so the scraper code did not need to change. A CS course
-  can now also carry a distribution area (CS110 is CS and counts toward MT).
-- Scraper separated from the backend: scraper files are now moved to `src/scraper/` and their tests to
-  `test/scraper/`. Backend stays in `src/` and cannot include
-  scraper headers.
+- `struct Course`: added `name`, `credits` and `prereqs`. They come after the existing fields and
+  have defaults, so the scraper code did not need to change. A CS course can now also carry a
+  distribution area (CS110 is CS and counts toward MT).
+- Scraper separated from the backend: scraper files moved to `src/scraper/` and their tests to
+  `test/scraper/`. The backend stays in `src/` and cannot include scraper headers.
 - `CMakeLists.txt` builds from folders instead of file lists: `src/*.cpp` is the `backend`
   library, `src/scraper/*.cpp` the scraper. Every `test/*_test.cpp` and
-  `test/scraper/*_test.cpp` becomes a test automatically — new files need no CMake edit.
+  `test/scraper/*_test.cpp` becomes a test automatically; new files need no CMake edit.
 - The scraper program is now called `scraper` (was `advisor`), keeping `advisor` free for the
   advising program.
 
 ### Fixed
-- `struct Course` : `category` had no default value, so a default-constructed course held
+- `struct Course`: `category` had no default value, so a default-constructed course held
   garbage. It now defaults to `GEN_ED`.
 
 ### Removed
@@ -58,5 +199,12 @@ After pulling, re-run `cmake` once: the source layout and target names changed (
 - BC290 is not in the catalog. The writing proficiency requirement allows it for College of
   Management students, but the scraper only collects CS, gen-ed and distribution courses.
   `checkLinks` reports it, and `CheckLinksTest.RealFilesLinkUpExceptBC290` expects exactly
-  this one gap. (AI find!)
-- Course `credits` and `prereqs` are empty for now: the JSON files do not contain them yet.
+  this one gap.
+- Course `credits` and `prereqs` are empty for now: the JSON files do not contain them yet
+  (resolved in 0.2.0 by `course_details.json`).
+
+[Unreleased]: https://github.com/YanWirdiny/proj6-student-advising-degree-process/compare/bc42137...HEAD
+[0.4.0]: https://github.com/YanWirdiny/proj6-student-advising-degree-process/compare/f7f6302...bc42137
+[0.3.0]: https://github.com/YanWirdiny/proj6-student-advising-degree-process/compare/471a580...f7f6302
+[0.2.0]: https://github.com/YanWirdiny/proj6-student-advising-degree-process/compare/1f251c3...471a580
+[0.1.0]: https://github.com/YanWirdiny/proj6-student-advising-degree-process/compare/3ca27ee...1f251c3

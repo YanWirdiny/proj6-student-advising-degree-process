@@ -1,0 +1,86 @@
+{
+  "_meta": {
+    "source": "https://www.cs.umb.edu/cs_bs, read 2026-11-26",
+    "notes": [
+      "Each core / math_science item is a list of alternatives: [\"CS451\", \"CS651\"] means either one.",
+      "The version a student follows depends on the term they declared the CS major (from the degree audit).",
+      "credits_required: 120 credits to be eligible to graduate (confirmed by the team, 2026-11-26; not stated on the department page).",
+      "The page lists \"CS437 CS438\" without a separator; read as two separate electives."
+    ]
+  },
+  "program": "Computer Science, B.S.",
+  "credits_required": 120,
+  "min_upper_level_at_umb": 6,
+  "upper_level_note": "At least six 300-, 400- or 600-level CS or MATH courses must be taken at UMass Boston.",
+  "min_major_gpa": 2.0,
+  "major_gpa_note": "C average (2.0) in all major courses; only UMass Boston courses are averaged.",
+  "gen_ed": {
+    "distribution_program": "BS (Liberal Arts, Science & Math)",
+    "courses": [["ENGL101"], ["ENGL102"]],
+    "slots": [
+      { "code": "FYS",    "title": "First-Year Seminar",    "note": "A 100-level G course or a 187/188S Science Gateway Seminar",
+        "waived_from_standing": "SOPHOMORE" },
+      { "code": "INTSEM", "title": "Intermediate Seminar",  "note": "A 200-level G course" },
+      { "code": "DV",     "title": "Diversity",             "note": "Diversity requirement" },
+      { "code": "WP",     "title": "Writing Proficiency",   "note": "Writing Proficiency Requirement" }
+    ],
+    "slots_note": "Slots cannot be checked from course data; they are confirmed from the student's degree audit. waived_from_standing: the slot counts as done (waived) once the student reaches that standing (FRESHMAN/SOPHOMORE/JUNIOR/SENIOR), unless the audit says otherwise."
+  },
+  "versions": [
+    {
+      "id": "cs_bs_2023",
+      "label": "Declared Spring 2023 or later",
+      "declared_from": "2023SP",
+      "declared_before": "",
+      "core": [
+        ["CS110"], ["CS210"], ["CS220"], ["CS240"], ["CS285L"], ["CS310"], ["CS341"],
+        ["CS410"], ["CS420"], ["CS444"], ["CS446"], ["CS449"], ["CS451", "CS651"]
+      ],
+      "capstone": "CS410",
+      "electives": {
+        "count": 2,
+        "from": [
+          "CS411", "CS430", "CS433", "CS436", "CS437", "CS438", "CS442", "CS443", "CS450",
+          "CS460", "CS461", "CS470", "CS615", "CS620", "CS622", "CS624", "CS630", "CS634",
+          "CS636", "CS637", "CS638", "CS642", "CS644", "CS646", "CS648", "CS651", "CS670",
+          "CS671", "CS675", "CS680"
+        ],
+        "note": "Independent study may replace one elective with prior permission."
+      },
+      "math_science": [
+        ["MATH140"], ["MATH141"], ["MATH260"], ["MATH345"],
+        ["PHYSIC113"], ["PHYSIC181"], ["PHYSIC114"], ["PHYSIC182"]
+      ],
+      "science_electives": { "count": 0, "note": "" }
+    },
+    {
+      "id": "cs_bs_pre2023",
+      "label": "Declared before Spring 2023",
+      "declared_from": "",
+      "declared_before": "2023SP",
+      "core": [
+        ["CS110"], ["CS210"], ["CS220"], ["CS240"], ["CS285L"], ["CS310"], ["CS341"],
+        ["CS410"], ["CS420"], ["CS444"], ["CS450"], ["CS451", "CS651"]
+      ],
+      "capstone": "CS410",
+      "electives": {
+        "count": 2,
+        "from": [
+          "CS411", "CS430", "CS433", "CS436", "CS437", "CS438", "CS442", "CS443", "CS446",
+          "CS449", "CS460", "CS461", "CS470", "CS615", "CS620", "CS622", "CS624", "CS630",
+          "CS634", "CS636", "CS637", "CS638", "CS642", "CS644", "CS646", "CS648", "CS651",
+          "CS670", "CS671", "CS675", "CS680"
+        ],
+        "note": "Independent study may replace one elective with prior permission. Students who declared before January 27, 2003 may replace CS285L with an additional CS elective."
+      },
+      "math_science": [
+        ["MATH140"], ["MATH141"], ["MATH260"], ["MATH345"],
+        ["PHYSIC113"], ["PHYSIC181"], ["PHYSIC114"], ["PHYSIC182"]
+      ],
+      "science_electives": {
+        "count": 1,
+        "note": "One of: ANTH 105, 312, 317, 412, 432; any Biology, Chemistry or Physics course that counts for that major; Engineering 200+; PSYCH 466, 468, 475, 476; ENVSTY 116L, 267L, 321L; ENVSCI 116L, 120, 226, 260, 261 or 400+. Others with permission."
+      }
+    }
+  ]
+}
