@@ -89,7 +89,7 @@ export function mountSearch(container: HTMLElement): void {
     b.addEventListener("click", () => {
       filter = id;
       pillButtons.forEach((p, i) => p.setAttribute("aria-pressed", String(FILTERS[i].id === filter)));
-      runSearch();
+      void runSearch();
       input.focus();
     });
     pills.append(b);
@@ -185,9 +185,15 @@ export function mountSearch(container: HTMLElement): void {
 
   input.addEventListener("input", () => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(runSearch, DEBOUNCE_MS);
+    timer = window.setTimeout(() => {
+      void runSearch();
+    }, DEBOUNCE_MS);
   });
-  input.addEventListener("focus", () => { if (input.value.trim()) runSearch(); });
+  input.addEventListener("focus", () => {
+    if (input.value.trim()) {
+      void runSearch();
+    }
+  });
   closeBtn.addEventListener("click", () => { close(); input.focus(); });
   scrim.addEventListener("click", close);
   window.addEventListener("resize", () => { if (!panel.hidden) positionPanel(); });
