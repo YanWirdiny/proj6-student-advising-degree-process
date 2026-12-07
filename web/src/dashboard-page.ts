@@ -5,6 +5,10 @@ import { api, ApiRequestError } from "./api";
 import { displayCode } from "./format";
 import { drawPlanTree } from "./plan-tree";
 import type { Dashboard, RequirementGroup, RequirementItem, Status } from "./types";
+import {
+  matchesRequirementTab,
+  type RequirementTab,
+} from "./requirement-filter";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -86,12 +90,7 @@ function planTree(d: Dashboard): HTMLElement {
 
 // ---------- full degree requirements ----------
 
-type Tab =
-  | "all"
-  | "remaining"
-  | "in_progress"
-  | "done"
-  | "needs_review";
+type Tab = RequirementTab;
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "all", label: "All" },
@@ -100,29 +99,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "done", label: "Completed" },
   { id: "needs_review", label: "Needs review" },
 ];
-
-function inTab(item: RequirementItem, tab: Tab): boolean {
-  const needsReview = item.reviewReasons.length > 0;
-
-  if (tab === "all") {
-    return true;
-  }
-
-  if (tab === "needs_review") {
-    return needsReview;
-  }
-
-  // Items needing review appear in All and Needs review only.
-  if (needsReview) {
-    return false;
-  }
-
-  if (tab === "remaining") {
-    return item.status === "remaining" || item.status === "planned";
-  }
-
-  return item.status === tab;
-}
 
 function statusIcon(status: Status): HTMLElement {
   const icon = el("span", `req-icon is-${status}`, status === "done" ? "✓" : "");
@@ -203,7 +179,7 @@ function requirementColumn(g: RequirementGroup, tab: Tab): HTMLElement {
   track.append(fill);
   const list = el("ul", "req-list");
   for (const item of g.items) {
-    if (inTab(item, tab)) {
+    if (matchesRequirementTab(item, tab)) {
       list.append(requirementRow(item));
     }
   }
@@ -274,3 +250,4 @@ export function renderDashboardPage(container: HTMLElement): void {
       }
     });
 }
+
