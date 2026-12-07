@@ -11,9 +11,21 @@ changes to existing behavior, **Fixed** for bug fixes, **Removed**, **Security**
 
 ## [Unreleased]
 
-Documentation rewritten so the repository explains itself.
+Requirement explanations and review indicators, build/PDF reliability fixes, and documentation updates.
+Unreleased items are not a new tagged release.
+
+**Upgrade notes:** rebuild both the C++ server and the frontend together. The updated dashboard
+expects the explanation fields and `summary.needsReviewCount`. Restart the server after rebuilding.
 
 ### Changed
+- Requirement results include `explanation`, `evidenceCourseCodes` and `reviewReasons`.
+  Existing status values and degree-rule decisions are preserved.
+- The dashboard summary is labeled **Not completed**, retaining the existing non-done count
+  and displaying in-progress and manual-review counts alongside it.
+- Requirement explanations wrap across lines; the duplicate FYS waiver note is hidden.
+- Status tabs exclude items needing review; All and Needs review include those items.
+- `doc/data-contract.md` updated to version 1.1.0 with the added fields, filter behavior,
+  explanation examples, deployment requirements and current limitations.
 - `README.md` rewritten: what the project does, how it answers each question of the assignment
   brief, architecture, folder layout, requirements, build, run, test, privacy and known
   limitations.
@@ -29,7 +41,41 @@ Documentation rewritten so the repository explains itself.
   for server startup, audit upload and the dashboard. The previous version covered the scraper only.
 
 ### Added
+- Explanations and supporting course codes for required courses, elective and distribution
+  assignments, and leftover free electives.
+- Descriptions of unfilled slots, including the 3-credit assumption behind estimated free-elective slots.
+- Review reasons for audit-only requirements without a supplied verdict. Standing-based waivers
+  clear missing-verdict review reasons; explicit audit verdicts retain their existing precedence.
+- `summary.needsReviewCount` and the dashboard **Needs review** tab.
+- `web/src/requirement-filter.ts`, shared by the dashboard and seven tab-filter unit tests.
+- Advisor and dashboard JSON tests for evidence, missing versus explicit verdicts, waivers,
+  review counts, elective assignments and explanation-field serialization.
 - `doc/project-brief.md`: the original assignment text, moved unchanged from the README.
+
+### Fixed
+- CMake configuration on versions before 3.24: removed `DOWNLOAD_EXTRACT_TIMESTAMP` arguments
+  and enabled CMP0135 conditionally when available (commit `48dbcf0`).
+- Explicitly marked asynchronous search calls with `void`, retaining the search function's
+  existing request-error handling (commit `2c64846`).
+- Added `noEmit` to the shared TypeScript configuration to match the existing build command
+  and editor diagnostics (commit `ee9aa9f`).
+
+### Security
+- PDF conversion passes an already-open temporary file through standard input rather than
+  reopening a generated pathname. Restricts file permissions before writing and uses
+  `unique_ptr` with `fclose` for cleanup; checks process setup, output reads and exit status
+  (commit `ee9aa9f`).
+- Parsed student data is still retained separately in `data/student.json` until replaced or deleted.
+
+### Known issues
+- Review reasons currently cover missing audit-only verdicts, not all missing catalog data
+  or unsupported degree rules.
+- Major GPA enforcement, upper-level residency enforcement, catalog-year assumptions,
+  distribution-note constraints and the existing repeat-GPA policy are unchanged.
+- Requirement evidence identifies course codes, not the exact attempt, term or grade.
+- Free-elective placeholder counts remain estimates using the existing 3-credit assumption.
+- Future-course planning endpoints remain unimplemented.
+- PDF conversion still has no execution timeout or extracted-text size limit.
 
 ## [0.4.0] - 2026-11-30
 
@@ -95,7 +141,7 @@ Degree rules, the Advisor, degree-audit upload, the dashboard and the plan tree.
 - The Advisor accepts an in-progress verdict for audit-only requirements (Diversity), not only done.
 
 ### Security
-- The uploaded PDF is never stored; `data/` is git-ignored because it holds personal data.
+- The uploaded PDF is not retained after temporary conversion; `data/` is git-ignored because it holds personal data.
 - The Degree Audit page shows only the last four digits of the student number.
 - Vitest was not adopted: the versions without known vulnerabilities do not support Node 23. The
   frontend tests use Node's built-in test runner instead, with no added dependency.
