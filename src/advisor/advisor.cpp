@@ -135,10 +135,36 @@ public:
                 s.title = titleOf(code);
                 s.credits = pool_.at(code).credits;
                 s.status = pool_.at(code).status;
+                s.evidenceCourseCodes.push_back(code);
+
+                switch (s.status) {
+                    case ReqStatus::DONE:
+                        s.explanation =
+                            "Completed " + code + " fills this requirement slot.";
+                        break;
+
+                    case ReqStatus::IN_PROGRESS:
+                        s.explanation =
+                            code + " is in progress and is assigned to this slot. "
+                            "The requirement is not yet completed.";
+                        break;
+
+                    case ReqStatus::PLANNED:
+                        s.explanation =
+                            code + " is planned for this slot. "
+                            "The requirement is not yet completed.";
+                        break;
+
+                    case ReqStatus::REMAINING:
+                        break;
+                }
             } else {
                 s.code = slotCode;
                 s.title = slotTitle;
                 s.isPlaceholder = true;
+                s.explanation =
+                    "No eligible unused course was matched to this slot. "
+                    "One qualifying course is still needed under the current evaluation.";
             }
             out.push_back(s);
         }
@@ -212,6 +238,27 @@ public:
             s.credits = taken.credits;
             s.status = taken.status;
             s.note = "Free elective";
+            s.evidenceCourseCodes.push_back(code);
+
+            switch (s.status) {
+                case ReqStatus::DONE:
+                    s.explanation =
+                        "Completed " + code + " is listed as a free elective.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    s.explanation =
+                        code + " is in progress and is listed as a free elective.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    s.explanation =
+                        code + " is planned as a free elective.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    break;
+            }
             out.push_back(s);
         }
         return out;
@@ -352,6 +399,9 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
         s.title = "Free Elective";
         s.isPlaceholder = true;
         s.note = "Any course, to reach the credits required";
+        s.explanation =
+            "An estimated free-elective slot toward the total credit requirement. "
+            "The estimate assumes 3 credits per unfilled slot.";
         electives.items.push_back(s);
     }
 

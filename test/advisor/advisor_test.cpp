@@ -418,3 +418,73 @@ TEST(AdvisorExplanationTest, CountsRequirementsNeedingReview) {
     AuditReport waived = run(withCredits(30));
     EXPECT_EQ(waived.summary.needsReviewCount, 0);
 }
+
+TEST(AdvisorExplanationTest, CompletedElectiveIncludesEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("CS436")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "CS436");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"CS436"}));
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_NE(item.explanation.find("CS436"), string::npos);
+    EXPECT_TRUE(item.reviewReasons.empty());
+}
+
+TEST(AdvisorExplanationTest, EmptyElectiveSlotExplainsWhatRemains) {
+    AuditReport report = run(student());
+    const auto& item = itemAt(report, "elective", "CS4XX");
+
+    EXPECT_TRUE(item.isPlaceholder);
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+}
+
+TEST(AdvisorExplanationTest, InProgressElectiveIsNotCompleted) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(taking("CS436")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "CS436");
+
+    EXPECT_EQ(item.status, ReqStatus::IN_PROGRESS);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"CS436"}));
+    EXPECT_NE(item.explanation.find("in progress"), string::npos);
+}
+
+TEST(AdvisorExplanationTest, DistributionSlotIncludesMatchedCourse) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("ART100")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "gen_ed", "ART100");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"ART100"}));
+    EXPECT_FALSE(item.explanation.empty());
+}
+
+TEST(AdvisorExplanationTest, FreeElectiveIncludesEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("MUSIC111")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "MUSIC111");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"MUSIC111"}));
+    EXPECT_FALSE(item.explanation.empty());
+}
+
+TEST(AdvisorExplanationTest, EstimatedFreeSlotHasNoCourseEvidence) {
+    AuditReport report = run(student(), {}, {}, 60);
+    const auto& item = itemAt(report, "elective", "FREE");
+
+    EXPECT_TRUE(item.isPlaceholder);
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+    EXPECT_NE(item.explanation.find("estimate"), string::npos);
+}
