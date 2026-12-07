@@ -402,3 +402,19 @@ TEST(AdvisorExplanationTest, ExplicitRemainingVerdictOverridesWaiver) {
     // An explicit unmet verdict is different from missing information.
     EXPECT_TRUE(item.reviewReasons.empty());
 }
+
+TEST(AdvisorExplanationTest, CountsRequirementsNeedingReview) {
+    AuditReport missing = run(student());
+
+    // In these toy rules, FYS is the only audit-only requirement
+    // without a supplied verdict.
+    EXPECT_EQ(missing.summary.needsReviewCount, 1);
+
+    AuditReport confirmed = run(
+        student(), {}, {{"FYS", ReqStatus::DONE}}
+    );
+    EXPECT_EQ(confirmed.summary.needsReviewCount, 0);
+
+    AuditReport waived = run(withCredits(30));
+    EXPECT_EQ(waived.summary.needsReviewCount, 0);
+}

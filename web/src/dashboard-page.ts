@@ -45,9 +45,21 @@ function header(d: Dashboard): HTMLElement {
                                     : s.gpa >= 2 ? "Good standing" : "Below the 2.0 minimum"));
 
   const left = el("div", "stat-card");
-  left.append(el("div", "stat-label", "Requirements left"),
-              el("div", "stat-value is-navy", String(s.requirementsLeft)),
-              el("div", "stat-check", `${s.inProgressCount} in progress`));
+
+  left.append(
+    el("div", "stat-label", "Not completed"),
+    el("div", "stat-value is-navy", String(s.requirementsLeft)),
+    el(
+      "div",
+      "stat-check",
+      `${s.inProgressCount} in progress · ${s.needsReviewCount} need review`
+    ),
+    el(
+      "p",
+      "muted",
+      "The total includes requirements awaiting review."
+    )
+  );
 
   stats.append(credits, gpa, left);
   row.append(welcome, stats);
@@ -74,16 +86,42 @@ function planTree(d: Dashboard): HTMLElement {
 
 // ---------- full degree requirements ----------
 
-type Tab = "all" | "remaining" | "in_progress" | "done";
+type Tab =
+  | "all"
+  | "remaining"
+  | "in_progress"
+  | "done"
+  | "needs_review";
+
 const TABS: { id: Tab; label: string }[] = [
-  { id: "all", label: "All" }, { id: "remaining", label: "Remaining" },
-  { id: "in_progress", label: "In progress" }, { id: "done", label: "Completed" },
+  { id: "all", label: "All" },
+  { id: "remaining", label: "Remaining" },
+  { id: "in_progress", label: "In progress" },
+  { id: "done", label: "Completed" },
+  { id: "needs_review", label: "Needs review" },
 ];
 
-function inTab(status: Status, tab: Tab): boolean {
-  if (tab === "all") return true;
-  if (tab === "remaining") return status === "remaining" || status === "planned";
-  return status === tab;
+function inTab(item: RequirementItem, tab: Tab): boolean {
+  const needsReview = item.reviewReasons.length > 0;
+
+  if (tab === "all") {
+    return true;
+  }
+
+  if (tab === "needs_review") {
+    return needsReview;
+  }
+
+  // Items needing review appear in All and Needs review only.
+  if (needsReview) {
+    return false;
+  }
+
+  if (tab === "remaining") {
+    return item.status === "remaining" || item.status === "planned";
+  }
+
+  return item.status === tab;
 }
 
 function statusIcon(status: Status): HTMLElement {
@@ -164,7 +202,11 @@ function requirementColumn(g: RequirementGroup, tab: Tab): HTMLElement {
   fill.style.width = `${g.total ? (g.done / g.total) * 100 : 0}%`;
   track.append(fill);
   const list = el("ul", "req-list");
-  for (const item of g.items) if (inTab(item.status, tab)) list.append(requirementRow(item));
+  for (const item of g.items) {
+    if (inTab(item, tab)) {
+      list.append(requirementRow(item));
+    }
+  }
   if (!list.children.length) list.append(el("li", "muted", "Nothing here"));
   col.append(head, track, list);
   return col;

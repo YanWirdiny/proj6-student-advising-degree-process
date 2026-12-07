@@ -49,6 +49,7 @@ struct AuditSummary {
     double gpa               = -1;   // -1 = no graded UMB credit yet
     int    requirementsLeft  = 0;    // items not done (in progress and planned included)
     int    inProgressCount   = 0;
+    int needsReviewCount = 0;
 };
 
 struct AuditReport {

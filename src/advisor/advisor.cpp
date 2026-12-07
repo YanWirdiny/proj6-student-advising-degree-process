@@ -364,10 +364,20 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
     sum.creditsPlanned    = a.creditsWithStatus(ReqStatus::PLANNED);
     sum.creditsRequired   = rules.creditsRequired;
     sum.gpa               = student.gpa();
-    for (const auto& g : report.groups)
+    for (const auto& g : report.groups) {
         for (const auto& i : g.items) {
-            if (i.status != ReqStatus::DONE)        ++sum.requirementsLeft;
-            if (i.status == ReqStatus::IN_PROGRESS) ++sum.inProgressCount;
+            if (i.status != ReqStatus::DONE) {
+                ++sum.requirementsLeft;
+            }
+
+            if (i.status == ReqStatus::IN_PROGRESS) {
+                ++sum.inProgressCount;
+            }
+
+            if (!i.reviewReasons.empty()) {
+                ++sum.needsReviewCount;
+            }
         }
+    }
     return report;
 }

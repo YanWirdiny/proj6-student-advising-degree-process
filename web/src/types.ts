@@ -55,6 +55,7 @@ export interface DashboardSummary {
   gpa: number | null;
   requirementsLeft: number;
   inProgressCount: number;
+  needsReviewCount: number;
 }
 
 export interface Health { status: "ok"; courses: number; dataErrors: string[] }

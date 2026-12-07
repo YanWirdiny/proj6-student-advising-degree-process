@@ -238,3 +238,25 @@ TEST(DashboardExplanationTest, WaiverHasExplanationWithoutReviewReason) {
     EXPECT_TRUE(item.at("reviewReasons").empty());
     EXPECT_TRUE(item.at("evidenceCourseCodes").empty());
 }
+
+TEST(DashboardExplanationTest, SummaryMatchesReviewItemCount) {
+    AuditData audit = pseudoAudit();
+    audit.slotStatus.erase("WP");
+
+    const json body = dashboardJson(realApp(), audit, "2026FA");
+
+    int reviewCount = 0;
+    for (const json& g : body.at("requirements")) {
+        for (const json& item : g.at("items")) {
+            if (!item.at("reviewReasons").empty()) {
+                ++reviewCount;
+            }
+        }
+    }
+
+    ASSERT_GT(reviewCount, 0);
+    EXPECT_EQ(
+        body.at("summary").at("needsReviewCount").get<int>(),
+        reviewCount
+    );
+}
