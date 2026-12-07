@@ -266,3 +266,22 @@ main .card + .card, .audit-results > * + * { margin-top: 16px; }
 
 @media (max-width: 1100px) { .req-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px)  { .req-columns { grid-template-columns: 1fr; } }
+
+/* Allow requirement explanations to wrap onto multiple lines. */
+.req-row .req-title {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.req-row .req-title p {
+  margin: 0.35rem 0 0;
+  line-height: 1.45;
+}
+
+.req-row .req-title ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+}

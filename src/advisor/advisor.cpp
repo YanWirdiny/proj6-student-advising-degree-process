@@ -81,7 +81,35 @@ public:
         out.credits = best ? pool_.at(*best).credits : creditsOf(out.code);
         out.status  = best ? pool_.at(*best).status : ReqStatus::REMAINING;
         if (alternatives.size() > 1) out.note = "Any of: " + join(alternatives, ", ");
-        if (best) majorUsed_.insert(*best);
+        if (best) {
+            majorUsed_.insert(*best);
+            out.evidenceCourseCodes.push_back(*best);
+
+            switch (out.status) {
+                case ReqStatus::DONE:
+                    out.explanation =
+                        "Completed " + *best + " counts toward this requirement.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    out.explanation =
+                        *best + " is in progress. This requirement is not yet completed.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    out.explanation =
+                        *best + " is planned. This requirement is not yet completed.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    break;
+            }
+        } else {
+            out.explanation =
+                "No available qualifying course was matched. Required: "
+                + join(alternatives, " or ") + ".";
+        }
+
         return out;
     }
 
@@ -127,7 +155,41 @@ public:
         s.isPlaceholder = true;
         s.auditOnly = true;
         auto it = slotStatus.find(code);
-        s.status = it == slotStatus.end() ? ReqStatus::REMAINING : it->second;
+
+        if (it == slotStatus.end()) {
+            s.status = ReqStatus::REMAINING;
+            s.explanation =
+                "This requirement cannot be evaluated from course records alone.";
+
+            s.reviewReasons.push_back(
+                "No verdict was found in the uploaded degree audit."
+            );
+        } else {
+            s.status = it->second;
+
+            switch (s.status) {
+                case ReqStatus::DONE:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as completed.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as in progress.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    s.explanation =
+                        "The supplied audit status marks this requirement as planned.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as remaining.";
+                    break;
+            }
+        }
+
         return s;
     }
 
@@ -240,6 +302,9 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
         if (!slotStatus.count(slot.code) && waivedAt(student.standing(), slot.waivedFromStanding)) {
             item.status = ReqStatus::DONE;
             item.note = "Waived: past the first year";
+            item.explanation =
+                "Waived under the configured standing-based rule.";
+            item.reviewReasons.clear();
         }
         genEd.items.push_back(item);
     }

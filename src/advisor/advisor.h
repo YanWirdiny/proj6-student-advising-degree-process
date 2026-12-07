@@ -27,6 +27,9 @@ struct RequirementItemStatus {
     bool      isPlaceholder = false;
     bool      auditOnly     = false; // can only be confirmed by the degree audit, not by course data
     string    note;
+    string explanation;
+    vector<string> evidenceCourseCodes;
+    vector<string> reviewReasons;
 };
 
 struct RequirementGroupStatus {

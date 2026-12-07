@@ -40,6 +40,9 @@ export interface RequirementItem {
   isPlaceholder: boolean;
   auditOnly: boolean;
   note: string;
+  explanation: string;
+  evidenceCourseCodes: string[];
+  reviewReasons: string[];
 }
 
 export interface RequirementGroup { id: Group; name: string; done: number; total: number; items: RequirementItem[] }

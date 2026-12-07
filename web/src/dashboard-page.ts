@@ -95,11 +95,63 @@ function statusIcon(status: Status): HTMLElement {
 
 function requirementRow(item: RequirementItem): HTMLElement {
   const row = el("li", "req-row");
-  const title = el("span", "req-title", item.title || "—");
-  const hints = [item.note, item.auditOnly ? "Confirmed by your degree audit" : ""].filter(Boolean).join(" · ");
-  if (hints) title.title = hints;
-  row.append(statusIcon(item.status), el("span", "req-code", displayCode(item.code)), title,
-             el("span", "req-credits", item.credits === null ? "" : String(item.credits)));
+  const content = el("div", "req-title");
+  const needsReview = item.reviewReasons.length > 0;
+
+  content.append(el("span", "", item.title || "?"));
+
+  if (item.explanation) {
+    content.append(el("p", "muted", item.explanation));
+  }
+
+  if (item.evidenceCourseCodes.length > 0) {
+    const courses = item.evidenceCourseCodes
+      .map((code) => displayCode(code))
+      .join(", ");
+
+    content.append(el("p", "muted", `Evidence: ${courses}`));
+  }
+
+  if (needsReview) {
+    content.append(el("strong", "", "Needs review"));
+
+    const reasons = el("ul", "muted");
+    for (const reason of item.reviewReasons) {
+      reasons.append(el("li", "", reason));
+    }
+    content.append(reasons);
+  }
+
+  const redundantWaiverNote =
+    item.code === "FYS"
+    && item.status === "done"
+    && item.note === "Waived: past the first year"
+    && item.explanation.length > 0;
+
+  if (item.note && !redundantWaiverNote) {
+    content.append(el("p", "muted", item.note));
+  }
+
+  const icon = needsReview
+    ? el("span", "req-icon", "?")
+    : statusIcon(item.status);
+
+  if (needsReview) {
+    icon.setAttribute("role", "img");
+    icon.setAttribute("aria-label", "Needs review");
+  }
+
+  row.append(
+    icon,
+    el("span", "req-code", displayCode(item.code)),
+    content,
+    el(
+      "span",
+      "req-credits",
+      item.credits === null ? "" : String(item.credits)
+    )
+  );
+
   return row;
 }
 

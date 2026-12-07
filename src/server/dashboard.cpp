@@ -73,6 +73,9 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
                 { "credits", i.credits > 0 ? json(i.credits) : json(nullptr) },
                 { "status", statusName(i.status) }, { "isPlaceholder", i.isPlaceholder },
                 { "auditOnly", i.auditOnly }, { "note", i.note },
+                { "explanation", i.explanation },
+                { "evidenceCourseCodes", i.evidenceCourseCodes },
+                { "reviewReasons", i.reviewReasons },
             });
         }
         requirements.push_back({ { "id", g.id }, { "name", g.name }, { "done", g.done() },
