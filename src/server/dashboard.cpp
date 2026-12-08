@@ -52,11 +52,14 @@ static json courseFromAudit(const AuditData& audit, const CourseRecord& r) {
     return courseJson(c);
 }
 
-json dashboardJson(const AppData& app, const AuditData& audit, const string& currentTerm) {
+json dashboardJson(const AppData& app, const AuditData& audit, const string& currentTerm,
+                   const vector<PlanEntry>& planned) {
     vector<string> warnings;
     Student student = buildStudent(audit, warnings);
+    vector<PlannedCourse> plannedCourses;
+    for (const PlanEntry& e : planned) plannedCourses.push_back({ e.courseCode, e.termId });
     AuditReport report = auditStudent(student, app.catalog, app.majorRules, app.distributionRules,
-                                      {}, audit.slotStatus);
+                                      plannedCourses, audit.slotStatus);
     for (const string& w : report.warnings) warnings.push_back(w);
 
     // ---- requirements, and which group each real course counted in ----
@@ -99,9 +102,30 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
             { "status", r.status == CourseStatus::COMPLETED ? "done" : "in_progress" },
             { "isPlaceholder", false },
             { "group", g != groupOf.end() ? g->second : course ? catalogGroup(*course) : "elective" },
+            { "unmetPrereqs", json::array() },
         });
         courses[r.code] = course ? courseJson(*course) : courseFromAudit(audit, r);
         usedTerms.insert(r.term);
+    }
+    // Planned courses after the audit's, by term then code.
+    vector<PlanEntry> plannedSorted = planned;
+    sort(plannedSorted.begin(), plannedSorted.end(), [](const PlanEntry& a, const PlanEntry& b) {
+        return termOrder(a.termId) != termOrder(b.termId) ? termOrder(a.termId) < termOrder(b.termId)
+                                                          : a.courseCode < b.courseCode;
+    });
+    string lastPlanned;
+    for (const PlanEntry& e : plannedSorted) {
+        const Course* course = app.catalog.find(e.courseCode);
+        auto g = groupOf.find(e.courseCode);
+        plan.push_back({
+            { "id", e.id }, { "courseCode", e.courseCode }, { "termId", e.termId },
+            { "status", "planned" }, { "isPlaceholder", e.isPlaceholder },
+            { "group", g != groupOf.end() ? g->second : course ? catalogGroup(*course) : "elective" },
+            { "unmetPrereqs", unmetPrereqs(app.catalog, audit, planned, e) },
+        });
+        if (course) courses[e.courseCode] = courseJson(*course);
+        usedTerms.insert(e.termId);
+        lastPlanned = e.termId;
     }
     for (const RequirementGroupStatus& g : report.groups)          // remaining requirement courses too
         for (const RequirementItemStatus& i : g.items)
@@ -112,6 +136,7 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
     const AuditSummary& sum = report.summary;
     double stillNeeded = sum.creditsRequired - sum.creditsEarned - sum.creditsInProgress - sum.creditsPlanned;
     string graduation = expectedGraduation(audit, stillNeeded);
+    if (termOrder(lastPlanned) > termOrder(graduation)) graduation = lastPlanned;   // the plan runs later
     DisplayName name = displayName(audit.info.name);
     static const char* kStanding[] = { "Freshman", "Sophomore", "Junior", "Senior" };
     json summary = {
@@ -132,14 +157,16 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
     { "needsReviewCount", sum.needsReviewCount },
 };
 
-    // ---- terms: every fall and spring from the first course to graduation (and now), plus any
-    //      summer or winter term that holds a course ----
+    // ---- terms: every fall and spring from the first course to graduation (and now, and the last
+    //      planned term), then one spare term to move courses into; plus any summer or winter
+    //      term that holds a course ----
     json terms = json::array();
     if (!records.empty()) {
         string first = records.front().term;
         string last = records.back().term;
-        for (const string& t : { graduation, currentTerm })
+        for (const string& t : { graduation, currentTerm, lastPlanned })
             if (termOrder(t) > termOrder(last)) last = t;
+        last = nextRegularTerm(last);
         static const char* kSeasons[] = { "WI", "SP", "SU", "FA" };   // termOrder = year * 4 + season
         int firstYear = academicYearOf(first);
         for (int order = termOrder(first); order <= termOrder(last); ++order) {

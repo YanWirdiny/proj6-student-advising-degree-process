@@ -11,15 +11,25 @@ changes to existing behavior, **Fixed** for bug fixes, **Removed**, **Security**
 
 ## [Unreleased]
 
-Requirement explanations and review indicators, build/PDF reliability fixes, and documentation updates.
-Unreleased items are not a new tagged release.
+Requirement explanations and review indicators, plan storage with the plan endpoints, build/PDF
+reliability fixes, and documentation updates. Unreleased items are not a new tagged release.
 
 **Upgrade notes:** rebuild both the C++ server and the frontend together. The updated dashboard
 expects the explanation fields and `summary.needsReviewCount`. Restart the server after rebuilding.
+The server now also keeps `data/plan.json` (git-ignored; change it with `--plan FILE`). Plan entries
+carry a new `unmetPrereqs` field, and dashboard terms end with one spare term.
 
 ### Changed
 - Requirement results include `explanation`, `evidenceCourseCodes` and `reviewReasons`.
   Existing status values and degree-rule decisions are preserved.
+- The dashboard passes the plan to the Advisor: planned courses appear in `plan` with status
+  `planned`, fill requirement items as `planned`, and push expected graduation to at least the last
+  planned term. Terms reach the last planned term and end with one spare fall or spring term.
+- Uploading a new audit removes planned courses it shows as completed or in progress and lists
+  them in `warnings`; deleting the audit deletes the plan too.
+- `doc/data-contract.md` updated to version 1.2.0: `data/plan.json` and the plan endpoints are
+  Implemented, with `unmetPrereqs`, `dependentCourses`, quality rules Q18 to Q20 and the new gaps.
+  `web/src/types.ts` mirrors the new fields.
 - The dashboard summary is labeled **Not completed**, retaining the existing non-done count
   and displaying in-progress and manual-review counts alongside it.
 - Requirement explanations wrap across lines; the duplicate FYS waiver note is hidden.
@@ -41,6 +51,19 @@ expects the explanation fields and `summary.needsReviewCount`. Restart the serve
   for server startup, audit upload and the dashboard. The previous version covered the scraper only.
 
 ### Added
+- Plan storage: `PlanStore` keeps the student's planned courses in `data/plan.json`, written
+  through a temporary file and a rename. `advisor` takes `--plan FILE`.
+- `POST /api/plan/entries`, `PATCH` and `DELETE /api/plan/entries/:id`. Placements are checked by
+  `checkPlacement`: catalog course, term after the current one, not already taken or planned,
+  prerequisites in an earlier term and co-requisites by the same term, and on a move no planned
+  course left before a course it needs. Refusals return 400, 404 or 409 with `unmetPrereqs` or
+  `dependentCourses`.
+- Removing a planned course that a later one needs is allowed; the dashboard reports the gap in
+  the later course's `unmetPrereqs` so the page can warn.
+- Tests: placement rules, store round trip and clean-up (`plan_store_test`), dashboard with a plan,
+  and the plan routes over HTTP with terms computed from today's date.
+- `.vscode/settings.json`: points the C/C++ extension at `build/compile_commands.json` so the
+  editor checks the code as C++17, like the build.
 - Explanations and supporting course codes for required courses, elective and distribution
   assignments, and leftover free electives.
 - Descriptions of unfilled slots, including the 3-credit assumption behind estimated free-elective slots.
@@ -74,7 +97,10 @@ expects the explanation fields and `summary.needsReviewCount`. Restart the serve
   distribution-note constraints and the existing repeat-GPA policy are unchanged.
 - Requirement evidence identifies course codes, not the exact attempt, term or grade.
 - Free-elective placeholder counts remain estimates using the existing 3-credit assumption.
-- Future-course planning endpoints remain unimplemented.
+- The plan endpoints exist, but the page cannot add, move or remove courses yet (search
+  `+ Add` and dragging in the plan tree come next).
+- Placeholder slots cannot be planned, there is no credit limit per term, and a planned term that
+  becomes the current term stays planned until the next upload.
 - PDF conversion still has no execution timeout or extracted-text size limit.
 
 ## [0.4.0] - 2026-11-30

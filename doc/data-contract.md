@@ -40,12 +40,12 @@ when one changes, the other changes in the same branch.
 
 ```YAML
 name: UMB Degree Advising data contract
-version: 1.1.0                # semantic versioning, see Change management
+version: 1.2.0                # semantic versioning, see Change management
 status: active                # parts marked "Planned" are agreed but not implemented
 domain: student advising
 product: advisor (C++ backend + web frontend)
 repository: proj6-student-advising-degree-process
-lastUpdated: 2026-12-06
+lastUpdated: 2026-12-07
 ```
 
 |Key|Required|Description|
@@ -90,8 +90,8 @@ Sources and consumers:
 |`catalog/course_details.json`|file|team, by hand|backend loader|Implemented|
 |`catalog/major_requirements.json`|file|team, by hand|backend loader|Implemented|
 |`data/student.json`|file|`advisor` server, from the uploaded audit|`advisor` server|Implemented|
-|`data/plan.json`|file|`advisor` server|`advisor` server|Planned|
-|HTTP API|JSON over HTTP|`advisor` server|web frontend|Implemented, except plan endpoints (Planned)|
+|`data/plan.json`|file|`advisor` server, through the plan endpoints|`advisor` server|Implemented|
+|HTTP API|JSON over HTTP|`advisor` server|web frontend|Implemented|
 
 Load order at startup: `loadCourses`, `loadCourseDetails`, `checkCourseReferences`, `loadGenEd`,
 `loadDistributionRules`, `checkLinks`, `loadMajorRules`, `checkMajorReferences`. Course details
@@ -138,6 +138,8 @@ added to the scraped courses.
 |Declared term|The term the student declared the CS major. Selects the major version. Not printed on the audit; the catalog year is used instead.|
 |Major version|One edition of the CS major's rules. Two exist: declared before Spring 2023, and declared Spring 2023 or later.|
 |Advisor|The backend component (`src/advisor`) that compares a student's courses with the degree rules and reports the status of every requirement.|
+|Plan entry|A course the student intends to take in a future term. Stored in `data/plan.json`, shown in the plan tree with status `planned`, and counted by the Advisor like a planned course. Completed and in-progress courses come from the audit and are never plan entries.|
+|Plannable term|Any valid term after the term in session today. The current term is not plannable: its courses come from the audit as in progress.|
 
 ## Catalog files
 The four catalog files live in `catalog/`. The `advisor` server reads them from there at startup
@@ -368,30 +370,39 @@ Both files live in `data/`, which is git-ignored: they hold personal data and ar
 |warnings|array of string|Yes|What the parser had to assume or skip.|
 
 ### data/plan.json
-**Status:** Planned. **Producer:** the `advisor` server, through the plan endpoints. Only planned
-courses are stored here; completed and in-progress courses come from `data/student.json`.
+**Status:** Implemented. **Producer:** the `advisor` server, through the plan endpoints
+(`PlanStore`, `src/server/plan_store.h`). Only planned courses are stored here; completed and
+in-progress courses come from `data/student.json`. Location: `--plan FILE`, default
+`data/plan.json` (git-ignored).
+
+* Written on every change, through a temporary file and a rename, so a crash never leaves a
+  half-written file.
+* Read at startup. A missing file is an empty plan. A malformed file is reported in the server log
+  and the plan starts empty.
+* Deleted with the audit (`DELETE /api/me/audit`). A new audit upload removes the entries it shows
+  as completed with a passing grade or in progress (see `POST /api/me/audit`).
 
 #### Example
 
 ```JSON
 { "nextId": 3,
-  "entries": [ { "id": "e1", "courseCode": "CS436", "termId": "2027FA", "isPlaceholder": false },
-               { "id": "e2", "courseCode": "CS4XX", "termId": "2027FA", "isPlaceholder": true } ] }
+  "entries": [ { "id": "e1", "courseCode": "CS430", "termId": "2027SP", "isPlaceholder": false },
+               { "id": "e2", "courseCode": "CS436", "termId": "2027FA", "isPlaceholder": false } ] }
 ```
 
 #### Definitions
 
 |Key|Type|Required|Description|
 | --- | --- | --- | --- |
-|nextId|integer|Yes|Number used for the next entry id.|
+|nextId|integer|Yes|Number used for the next entry id. Ids are never reused while the file exists; the count restarts at 1 when the plan is cleared.|
 |entries|array of object|Yes|Planned courses.|
 |entries.id|string|Yes|`e` followed by a number. Stable: used by PATCH and DELETE.|
-|entries.courseCode|course code or slot|Yes|A real course, or a placeholder slot.|
+|entries.courseCode|course code|Yes|Canonical code of a catalog course.|
 |entries.termId|term id|Yes|The planned term.|
-|entries.isPlaceholder|boolean|Yes|True for a slot.|
+|entries.isPlaceholder|boolean|Yes|Reserved for placeholder slots (`CS4XX`). Always `false`: slots cannot be planned yet (see [Known gaps](#known-gaps)).|
 
 ## HTTP API
-**Status:** Implemented, except the plan endpoints (Planned).
+**Status:** Implemented.
 
 ### API conventions
 * Served by the `advisor` program on `http://127.0.0.1:8080`, reachable from the same machine only.
@@ -408,21 +419,28 @@ courses are stored here; completed and in-progress courses come from `data/stude
 
 ```JSON
 { "error": "unknown course CS999" }
+{ "error": "unmet prerequisites", "unmetPrereqs": ["CS430"] }
+{ "error": "planned courses need CS210 earlier", "dependentCourses": ["CS310"] }
 ```
 
 #### Definitions
 
 |Status|When|
 | --- | --- |
-|400|Malformed parameter or body (bad `limit`, file that is not a PDF).|
-|404|Unknown course or route, or no audit uploaded yet.|
-|409|The request conflicts with the rules: unmet prerequisites, course already planned or completed. Planned: no endpoint returns it yet.|
+|400|Malformed parameter or body (bad `limit`, file that is not a PDF, plan request that is not JSON or lacks a field, malformed term id).|
+|404|Unknown course, route or plan entry id, or no audit uploaded yet.|
+|409|A plan change conflicts with the rules: term not after the current one, course already completed, in progress or planned, unmet prerequisites, a move that a later planned course depends on, or an attempt to move or remove a course from the audit.|
 |413|Upload larger than 5 MB.|
 |422|The PDF cannot be read, or is not a UMB degree audit. The body adds `warnings`.|
 |500|Server error, e.g. the student file cannot be saved. The message is for developers.|
 |503|`pdftotext` is not installed on the server.|
 
-Every non-2xx response has an `error` key with a readable message.
+Every non-2xx response has an `error` key with a readable message. Two refusals add a key:
+
+|Key|Type|When|
+| --- | --- | --- |
+|unmetPrereqs|array of string|409 `unmet prerequisites`: the prerequisites not done, in progress or planned in an earlier term, then the co-requisites not by the same term.|
+|dependentCourses|array of string|409 on a move: the planned courses that need the moved course earlier than its new term.|
 
 ### Shared types
 These types appear in several responses. The frontend mirrors them in `web/src/types.ts`.
@@ -442,6 +460,7 @@ interface Term { id: string; label: string; year: number; academicYear: string; 
 interface PlanEntry {
   id: string; courseCode: string; termId: string;
   status: "done" | "in_progress" | "planned"; isPlaceholder: boolean; group: Group;
+  unmetPrereqs: string[];
 }
 interface RequirementItem {
   code: string; title: string; credits: number | null; status: Status;
@@ -481,8 +500,9 @@ interface DashboardSummary {
 |Term.year|integer|Student's year, counted from the academic year of the first course (1, 2, ...).|
 |Term.academicYear|string|`2026–27`.|
 |Term.isCurrent|boolean|True for the term in session today.|
-|PlanEntry.id|string|`r:CS110:2023FA` for a course from the audit; `e7` for a planned entry (Planned).|
+|PlanEntry.id|string|`r:CS110:2023FA` for a course from the audit; `e7` for a planned entry. Only `e` ids can be moved or removed.|
 |PlanEntry.group|string|Requirement group the course counted in, which decides its band in the plan tree.|
+|PlanEntry.unmetPrereqs|array of string|For a planned entry: prerequisites no longer done, in progress or planned in an earlier term, and co-requisites no longer by the same term. Happens after the student removes a prerequisite, or a new audit shows it failed; the page warns. Always `[]` for courses from the audit.|
 |RequirementItem.code|string|Course code, or slot code when `isPlaceholder` is true.|
 |RequirementItem.auditOnly|boolean|The item normally requires an audit verdict rather than course matching. This flag does not mean a verdict was found. A configured waiver may satisfy the item.|
 |RequirementItem.note|string|`Any of: CS451, CS651`, `Capstone`, `Waived: past the first year`, or a rule note. `""` if none.|
@@ -599,9 +619,9 @@ Group progress bars still use the original `done / total` values for the entire 
 |GET|`/api/me`|What was read from the audit|Implemented|
 |DELETE|`/api/me/audit`|Forget the student|Implemented|
 |GET|`/api/me/dashboard`|Everything the Dashboard shows|Implemented|
-|POST|`/api/plan/entries`|Plan a course|Planned|
-|PATCH|`/api/plan/entries/:id`|Move a planned course|Planned|
-|DELETE|`/api/plan/entries/:id`|Remove a planned course|Planned|
+|POST|`/api/plan/entries`|Plan a course|Implemented|
+|PATCH|`/api/plan/entries/:id`|Move a planned course|Implemented|
+|DELETE|`/api/plan/entries/:id`|Remove a planned course|Implemented|
 
 #### GET /api/health
 
@@ -650,6 +670,11 @@ starts with `%PDF-`, extracts the text with `pdftotext -layout`, parses it, save
 `data/student.json`, and deletes its temporary copy of the PDF. Returns 200 with the same body as
 `GET /api/me`. Errors: 400, 413, 422, 500, 503 (see [Errors](#errors)).
 
+Planned courses the new audit shows as completed with a passing grade, or in progress, are removed
+from `data/plan.json`. Each one adds a line to `warnings`, for example
+`"CS430 was removed from your plan: the audit shows it as taken"`. A failed or withdrawn attempt
+stays planned.
+
 #### GET /api/me
 Returns 404 until an audit is uploaded.
 
@@ -675,13 +700,13 @@ Returns 404 until an audit is uploaded.
 |warnings|array of string|Parser assumptions and cross-check differences.|
 
 #### DELETE /api/me/audit
-Returns 204 with no body. Forgets the student and deletes `data/student.json`.
+Returns 204 with no body. Forgets the student and deletes `data/student.json` and `data/plan.json`.
 
 #### GET /api/me/dashboard
 Returns 404 until an audit is uploaded.
 
-The example below is abbreviated: only one term, plan entry, course and requirement item are
-shown. Group and summary totals represent the full report. The review count shown is illustrative.
+The example below is abbreviated: only one term, two plan entries, one course and one requirement
+item are shown. Group and summary totals represent the full report. The review count shown is illustrative.
 
 ```JSON
 { "summary": {
@@ -691,7 +716,9 @@ shown. Group and summary totals represent the full report. The review count show
     "gpa": 3.6845, "requirementsLeft": 11, "inProgressCount": 9, "needsReviewCount": 0 },
   "terms":   [ { "id": "2026FA", "label": "Fall 2026", "year": 5, "academicYear": "2026–27", "isCurrent": true } ],
   "plan":    [ { "id": "r:CS110:2023FA", "courseCode": "CS110", "termId": "2023FA",
-                 "status": "done", "isPlaceholder": false, "group": "cs" } ],
+                 "status": "done", "isPlaceholder": false, "group": "cs", "unmetPrereqs": [] },
+               { "id": "e1", "courseCode": "CS436", "termId": "2027FA",
+                 "status": "planned", "isPlaceholder": false, "group": "cs", "unmetPrereqs": [] } ],
   "courses": { "CS110": { "code": "CS110", "title": "Introduction to Computing", "credits": 4, "kind": "CS",
                           "area": "MT", "prereqs": [], "coreqs": [], "note": "..." } },
   "requirements": [ { "id": "cs", "name": "Major Core (CS)", "done": 10, "total": 13,
@@ -708,34 +735,61 @@ shown. Group and summary totals represent the full report. The review count show
 |Key|Type|Description|
 | --- | --- | --- |
 |summary.student|object|Display name (`First Middle Last`), first name, initials, program, standing, expected graduation.|
-|summary.student.expectedGrad|string|Term label. The term of the last course, moved later by the fall and spring terms the remaining credits need at 15 credits per term.|
+|summary.student.expectedGrad|string|Term label. The term of the last course from the audit, moved later by the fall and spring terms the remaining credits need at 15 credits per term (planned credits count as taken), and never earlier than the last planned term.|
 |summary.creditsEarned / creditsInProgress / creditsRequired|number|For the credits card.|
 |summary.gpa|number or null|UMB GPA.|
 |summary.requirementsLeft|integer|Items whose status is not `done`, including in-progress, planned and unresolved review items. Displayed as Not completed; not the count of the Remaining tab.|
 |summary.inProgressCount|integer|Items with status `in_progress`, regardless of review metadata.|
 |summary.needsReviewCount|integer|Items with one or more review reasons, counted once per item.|
-|terms|array of Term|Every fall and spring from the first course's term to expected graduation (or today, if later), plus summer and winter terms that hold a course.|
-|plan|array of PlanEntry|Courses from the audit, in their terms. Failed and withdrawn courses are left out. Planned entries are added with plan storage (Planned).|
+|terms|array of Term|Every fall and spring from the first course's term to the latest of expected graduation, today and the last planned term, then one spare fall or spring term to move courses into; plus summer and winter terms that hold a course from the audit or the plan.|
+|plan|array of PlanEntry|Courses from the audit in their terms (failed and withdrawn courses left out), then the planned courses from `data/plan.json` by term and code, with status `planned`. The Advisor counts the planned courses, so requirement items they fill show `planned`.|
 |courses|object|Every real course referenced by `plan` or `requirements`, by code. Courses outside the catalog are described from the audit.|
 |requirements|array of RequirementGroup|In order: `cs`, `math_science`, `gen_ed`, `elective`.|
 |version|object|Major version applied.|
 |warnings|array of string|Assumptions behind the numbers.|
 
-#### POST /api/plan/entries (Planned)
-Request `{ "courseCode": "CS436", "termId": "2027FA" }`. Returns 201 with the new PlanEntry.
-Checks, in order: the course exists or is a placeholder (otherwise 404); it is not already
-completed, in progress or planned (otherwise 409); every prerequisite is done, in progress or
-planned in an **earlier** term and every co-requisite in the same term or earlier (otherwise
-`409 { "error": "unmet prerequisites", "unmetPrereqs": ["CS430"] }`). Placeholders skip the
-prerequisite check.
+Every plan endpoint returns 404 `no degree audit uploaded yet` until an audit is uploaded. The
+checks live in one function, `checkPlacement` (`src/server/plan_store.h`); the server is the only
+place they run.
 
-#### PATCH /api/plan/entries/:id (Planned)
-Request `{ "termId": "2028SP" }`. Returns 200 with the updated PlanEntry. Same checks as POST for
-the new term, plus 409 when a course planned later depends on this one staying earlier. Only
-planned entries move; done and in-progress entries return 409.
+#### POST /api/plan/entries
+Request `{ "courseCode": "CS436", "termId": "2027FA" }`. The code may be written any way
+`normalizeCode` accepts. Returns 201 with the new PlanEntry.
 
-#### DELETE /api/plan/entries/:id (Planned)
-Returns 204. 404 for an unknown id; 409 for done and in-progress entries.
+```JSON
+{ "id": "e1", "courseCode": "CS436", "termId": "2027FA", "status": "planned",
+  "isPlaceholder": false, "group": "cs", "unmetPrereqs": [] }
+```
+
+Checks, in order; the first that fails is returned:
+
+|Check|Refusal|
+| --- | --- |
+|The body is JSON with string `courseCode` and `termId`.|400 `the body must be JSON with courseCode and termId`|
+|`termId` is a valid term id.|400 `invalid term "..."`|
+|The course is in the catalog.|404 `unknown course CS999`|
+|The term is after the current term.|409 `only terms after Fall 2026 can be planned`|
+|The course is not completed with a passing grade, nor in progress. A failed or withdrawn attempt does not count.|409 `CS110 was completed in Fall 2025` / `CS220 is in progress in Fall 2026`|
+|The course is not already planned.|409 `CS436 is already planned in Fall 2027`|
+|Every prerequisite is done, in progress or planned in an **earlier** term; every co-requisite by the **same** term.|409 `unmet prerequisites` with `unmetPrereqs`|
+
+The `group` in the answer comes from the course alone; the dashboard may show `elective` once the
+Advisor has placed the course.
+
+#### PATCH /api/plan/entries/:id
+Request `{ "termId": "2028SP" }`. Returns 200 with the updated PlanEntry.
+
+* An audit id (`r:...`) returns 409 `only planned courses can be moved`; an unknown id 404.
+* The same checks as POST for the new term, ignoring the entry being moved (it is not "already
+  planned", and it is not its own prerequisite).
+* Then 409 `planned courses need CS210 earlier` with `dependentCourses` when another planned course
+  has it as a prerequisite in the same term or earlier, or as a co-requisite in an earlier term.
+
+#### DELETE /api/plan/entries/:id
+Returns 204. An audit id returns 409 `only planned courses can be removed`; an unknown id 404.
+
+Removing a course that a later planned course needs is **allowed**. The later course stays in the
+plan, and the dashboard lists the removed course in its `unmetPrereqs` so the page can warn.
 
 ## Data quality rules
 The producer enforces each rule at load or upload time. A failed rule becomes a message in
@@ -766,6 +820,15 @@ The following additional checks describe dashboard output rather than catalog lo
 |Q16|Consistency|Dashboard summary|Review count equals the number of items with nonempty review reasons.|Summary aggregation and dashboard JSON tests|
 |Q17|Consistency|Dashboard filters|Review items appear only in All and Needs review; ordinary status tabs exclude them.|`matchesRequirementTab` and frontend tests|
 
+Plan changes are checked before they are saved; a failed rule refuses the request (see the plan
+endpoints) and nothing is written:
+
+|ID|Dimension|Applies to|Rule|Enforced by|
+| --- | --- | --- | --- | --- |
+|Q18|Uniqueness|plan entries|One entry per course; none for a course completed with a passing grade or in progress.|`checkPlacement`, `PlanStore::dropTaken`|
+|Q19|Validity|plan entries|A planned course is in the catalog and in a term after the current one.|`checkPlacement`|
+|Q20|Consistency|plan entries|When saved, prerequisites are in an earlier term and co-requisites by the same term. Later changes (a removal, a new audit) can break this; the break is reported in `unmetPrereqs`, not refused.|`checkPlacement`, `unmetPrereqs`|
+
 ## Service levels
 
 |Property|Commitment|
@@ -774,6 +837,7 @@ The following additional checks describe dashboard output rather than catalog lo
 |Student data freshness|As of the uploaded audit. Replaced on the next upload.|
 |Retention: uploaded PDF|Not retained. Deleted right after text extraction.|
 |Retention: `data/student.json`|Until the student removes it (`DELETE /api/me/audit`) or uploads a new audit.|
+|Retention: `data/plan.json`|Until the student removes the audit. A new upload keeps it, minus the courses it shows as taken.|
 |Availability|Local development only: the server listens on `127.0.0.1` and has no uptime commitment.|
 |Upload limit|5 MB per PDF.|
 |Dependencies|`pdftotext` (Poppler) on the server machine for uploads; without it uploads return 503 and everything else works.|
@@ -804,6 +868,10 @@ The following additional checks describe dashboard output rather than catalog lo
 |No offering or seat data.|`term` and `open` search parameters are ignored.|
 |Review detection is limited to missing audit-only verdicts without a waiver.|Other unsupported rules and incomplete catalog metadata are not automatically flagged.|
 |Evidence contains course codes, not attempt-level provenance.|Term, grade and a full derivation of every decision are not included in requirement evidence.|
+|Placeholder slots (`CS4XX`, `FREE`, areas) cannot be planned.|Only catalog courses can be added; `isPlaceholder` is always `false`.|
+|No credit limit per term.|A term can be overloaded without a warning.|
+|Plan checks and the save are two steps.|Two requests at the very same moment could both pass the duplicate check. Acceptable for one local user.|
+|Planned terms that become the current term stay planned.|The audit is the source for the current term; a stale planned entry shows until the next upload or a manual removal.|
 
 ## Change management
 1. A change to a key, a type, a rule or an endpoint updates this document and the code on both

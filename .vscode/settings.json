@@ -1,0 +1,8 @@
+{
+  // Use the exact compiler flags CMake writes (CMAKE_EXPORT_COMPILE_COMMANDS in CMakeLists.txt),
+  // so the C/C++ extension checks the code as C++17 like the real build. Run the CMake configure
+  // step (cmake -S . -B build) once so the file exists.
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "C_Cpp.default.cppStandard": "c++17",
+  "cSpell.words": ["coreqs", "prereqs"]
+}

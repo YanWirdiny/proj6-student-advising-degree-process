@@ -19,7 +19,7 @@ const courses: Record<string, Course> = Object.fromEntries([
 ].map((c) => [c.code, c]));
 
 function entry(code: string, termId: string, group: Group = "cs", status: PlanEntry["status"] = "done"): PlanEntry {
-  return { id: `${code}:${termId}`, courseCode: code, termId, status, isPlaceholder: false, group };
+  return { id: `${code}:${termId}`, courseCode: code, termId, status, isPlaceholder: false, group, unmetPrereqs: [] };
 }
 
 const node = (layout: ReturnType<typeof layoutTree>, code: string) => {

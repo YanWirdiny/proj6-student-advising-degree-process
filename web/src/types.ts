@@ -30,6 +30,8 @@ export interface PlanEntry {
   status: Exclude<Status, "remaining">;
   isPlaceholder: boolean;
   group: Group;
+  // Planned entries only: prerequisites no longer in an earlier term (e.g. removed). [] otherwise.
+  unmetPrereqs: string[];
 }
 
 export interface RequirementItem {
@@ -60,7 +62,8 @@ export interface DashboardSummary {
 
 export interface Health { status: "ok"; courses: number; dataErrors: string[] }
 
-export interface ApiError { error: string; unmetPrereqs?: string[] }
+// unmetPrereqs: 409 "unmet prerequisites"; dependentCourses: 409 on a move that breaks a later course.
+export interface ApiError { error: string; unmetPrereqs?: string[]; dependentCourses?: string[] }
 
 export interface SearchResult { course: Course; satisfies: string | null }
 export interface SearchResponse { total: number; results: SearchResult[] }

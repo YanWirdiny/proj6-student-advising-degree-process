@@ -75,7 +75,8 @@ TEST(DashboardJsonTest, Terms) {
     vector<string> ids;
     for (const json& t : terms) ids.push_back(t["id"]);
     EXPECT_EQ(ids, (vector<string>{ "2023SP", "2023SU", "2023FA", "2024SP", "2024FA", "2025SP",
-                                    "2025FA", "2026SP", "2026FA", "2027SP" }));
+                                    "2025FA", "2026SP", "2026FA", "2027SP",
+                                    "2027FA" }));   // spare term after graduation, to move courses into
     EXPECT_EQ(terms[0]["label"], "Spring 2023");
     EXPECT_EQ(terms[0]["year"], 1);
     EXPECT_EQ(terms[0]["academicYear"], "2022–23");
@@ -106,6 +107,88 @@ TEST(DashboardJsonTest, PlanHasEveryCourseInItsTerm) {
         if (e["courseCode"] == "PHYSIC113") EXPECT_EQ(e["group"], "math_science");
     }
     EXPECT_TRUE(sawCs110);
+}
+
+// ---- with a plan (data/plan.json) ----
+
+// CS436 needs CS310 (done 2025SP) and CS430 (in progress 2027SP): fine in Fall 2027.
+static json dashboardWithPlan(const vector<PlanEntry>& plan) {
+    return dashboardJson(realApp(), pseudoAudit(), "2026FA", plan);
+}
+
+static const json* planEntry(const json& body, const string& code) {
+    for (const json& e : body["plan"]) if (e["courseCode"] == code) return &e;
+    return nullptr;
+}
+
+TEST(DashboardPlanTest, PlannedCourseAppearsAfterTheAuditCourses) {
+    json body = dashboardWithPlan({ { "e1", "CS436", "2027FA" } });
+    ASSERT_EQ(body["plan"].size(), 40u);   // 39 from the audit + 1
+    const json& last = body["plan"].back();
+    EXPECT_EQ(last["id"], "e1");
+    EXPECT_EQ(last["courseCode"], "CS436");
+    EXPECT_EQ(last["termId"], "2027FA");
+    EXPECT_EQ(last["status"], "planned");
+    EXPECT_EQ(last["isPlaceholder"], false);
+    EXPECT_EQ(last["unmetPrereqs"], json::array());
+    EXPECT_TRUE(body["courses"].contains("CS436"));   // its details, for the tree and the edges
+}
+
+TEST(DashboardPlanTest, EveryEntryHasUnmetPrereqs) {
+    for (const json& e : dashboard()["plan"]) {
+        ASSERT_TRUE(e.contains("unmetPrereqs")) << e["id"];
+        EXPECT_EQ(e["unmetPrereqs"], json::array()) << e["id"];   // audit courses: always empty
+    }
+}
+
+TEST(DashboardPlanTest, ReportsAPrerequisiteThatIsNoLongerInTime) {
+    // CS430 is in progress in Spring 2027, the same term: not before it (e.g. an earlier planned
+    // CS430 was removed). The dashboard still shows the course and says what it misses.
+    json body = dashboardWithPlan({ { "e1", "CS436", "2027SP" } });
+    const json* e = planEntry(body, "CS436");
+    ASSERT_TRUE(e);
+    EXPECT_EQ((*e)["unmetPrereqs"], json({ "CS430" }));
+}
+
+TEST(DashboardPlanTest, TermsReachThePlanPlusOneSpareTerm) {
+    // Keep each body in a variable: a range-for over dashboardWithPlan(...)["terms"] would read a
+    // destroyed temporary (only the outermost temporary lives for the whole loop).
+    json fall = dashboardWithPlan({ { "e1", "CS436", "2027FA" } });
+    vector<string> ids;
+    for (const json& t : fall["terms"]) ids.push_back(t["id"]);
+    ASSERT_GE(ids.size(), 2u);
+    EXPECT_EQ(ids[ids.size() - 2], "2027FA");   // the planned term
+    EXPECT_EQ(ids.back(), "2028SP");            // spare
+
+    json summer = dashboardWithPlan({ { "e1", "CS436", "2027SU" } });
+    ids.clear();
+    for (const json& t : summer["terms"]) ids.push_back(t["id"]);
+    EXPECT_NE(find(ids.begin(), ids.end(), "2027SU"), ids.end());   // a planned summer gets a column
+    EXPECT_EQ(ids.back(), "2027FA");
+}
+
+TEST(DashboardPlanTest, GraduationIsNoEarlierThanTheLastPlannedTerm) {
+    EXPECT_EQ(dashboardWithPlan({ { "e1", "CS436", "2027FA" } })["summary"]["student"]["expectedGrad"], "Fall 2027");
+}
+
+TEST(DashboardPlanTest, AdvisorCountsPlannedCourses) {
+    AuditData a;   // only CS110 and MATH140 done: CS210 is still a remaining core course
+    a.info.name = "Doe, Jane";
+    a.records = {
+        { "CS110",   "2025FA", "A", 4, CourseStatus::COMPLETED, CourseSource::UMB },
+        { "MATH140", "2025FA", "A", 4, CourseStatus::COMPLETED, CourseSource::UMB },
+    };
+    auto statusOf = [](const json& body, const string& code) {
+        for (const json& g : body["requirements"])
+            for (const json& i : g["items"]) if (i["code"] == code) return i["status"].get<string>();
+        return string("missing");
+    };
+    EXPECT_EQ(statusOf(dashboardJson(realApp(), a, "2026FA"), "CS210"), "remaining");
+    json planned = dashboardJson(realApp(), a, "2026FA", { { "e1", "CS210", "2027SP" } });
+    EXPECT_EQ(statusOf(planned, "CS210"), "planned");
+    const json* e = planEntry(planned, "CS210");
+    ASSERT_TRUE(e);
+    EXPECT_EQ((*e)["group"], "cs");
 }
 
 TEST(DashboardJsonTest, CoursesOutsideTheCatalogUseAuditTitles) {
