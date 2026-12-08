@@ -27,6 +27,9 @@ struct RequirementItemStatus {
     bool      isPlaceholder = false;
     bool      auditOnly     = false; // can only be confirmed by the degree audit, not by course data
     string    note;
+    string explanation;
+    vector<string> evidenceCourseCodes;
+    vector<string> reviewReasons;
 };
 
 struct RequirementGroupStatus {
@@ -46,6 +49,7 @@ struct AuditSummary {
     double gpa               = -1;   // -1 = no graded UMB credit yet
     int    requirementsLeft  = 0;    // items not done (in progress and planned included)
     int    inProgressCount   = 0;
+    int needsReviewCount = 0;
 };
 
 struct AuditReport {

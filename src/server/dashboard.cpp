@@ -73,6 +73,9 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
                 { "credits", i.credits > 0 ? json(i.credits) : json(nullptr) },
                 { "status", statusName(i.status) }, { "isPlaceholder", i.isPlaceholder },
                 { "auditOnly", i.auditOnly }, { "note", i.note },
+                { "explanation", i.explanation },
+                { "evidenceCourseCodes", i.evidenceCourseCodes },
+                { "reviewReasons", i.reviewReasons },
             });
         }
         requirements.push_back({ { "id", g.id }, { "name", g.name }, { "done", g.done() },
@@ -112,18 +115,22 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
     DisplayName name = displayName(audit.info.name);
     static const char* kStanding[] = { "Freshman", "Sophomore", "Junior", "Senior" };
     json summary = {
-        { "student", {
-            { "name", name.full }, { "firstName", name.first }, { "initials", name.initials },
-            { "program", app.majorRules.program.empty() ? audit.info.major : app.majorRules.program },
-            { "standing", kStanding[static_cast<int>(student.standing())] },
-            { "expectedGrad", termLabel(graduation) } } },
-        { "creditsEarned", sum.creditsEarned },
-        { "creditsInProgress", sum.creditsInProgress },
-        { "creditsRequired", sum.creditsRequired },
-        { "gpa", sum.gpa < 0 ? json(nullptr) : json(sum.gpa) },
-        { "requirementsLeft", sum.requirementsLeft },
-        { "inProgressCount", sum.inProgressCount },
-    };
+    { "student", {
+        { "name", name.full },
+        { "firstName", name.first },
+        { "initials", name.initials },
+        { "program", app.majorRules.program.empty() ? audit.info.major : app.majorRules.program },
+        { "standing", kStanding[static_cast<int>(student.standing())] },
+        { "expectedGrad", termLabel(graduation) }
+    } },
+    { "creditsEarned", sum.creditsEarned },
+    { "creditsInProgress", sum.creditsInProgress },
+    { "creditsRequired", sum.creditsRequired },
+    { "gpa", sum.gpa < 0 ? json(nullptr) : json(sum.gpa) },
+    { "requirementsLeft", sum.requirementsLeft },
+    { "inProgressCount", sum.inProgressCount },
+    { "needsReviewCount", sum.needsReviewCount },
+};
 
     // ---- terms: every fall and spring from the first course to graduation (and now), plus any
     //      summer or winter term that holds a course ----

@@ -5,6 +5,10 @@ import { api, ApiRequestError } from "./api";
 import { displayCode } from "./format";
 import { drawPlanTree } from "./plan-tree";
 import type { Dashboard, RequirementGroup, RequirementItem, Status } from "./types";
+import {
+  matchesRequirementTab,
+  type RequirementTab,
+} from "./requirement-filter";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -45,9 +49,21 @@ function header(d: Dashboard): HTMLElement {
                                     : s.gpa >= 2 ? "Good standing" : "Below the 2.0 minimum"));
 
   const left = el("div", "stat-card");
-  left.append(el("div", "stat-label", "Requirements left"),
-              el("div", "stat-value is-navy", String(s.requirementsLeft)),
-              el("div", "stat-check", `${s.inProgressCount} in progress`));
+
+  left.append(
+    el("div", "stat-label", "Not completed"),
+    el("div", "stat-value is-navy", String(s.requirementsLeft)),
+    el(
+      "div",
+      "stat-check",
+      `${s.inProgressCount} in progress · ${s.needsReviewCount} need review`
+    ),
+    el(
+      "p",
+      "muted",
+      "The total includes requirements awaiting review."
+    )
+  );
 
   stats.append(credits, gpa, left);
   row.append(welcome, stats);
@@ -74,17 +90,15 @@ function planTree(d: Dashboard): HTMLElement {
 
 // ---------- full degree requirements ----------
 
-type Tab = "all" | "remaining" | "in_progress" | "done";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "all", label: "All" }, { id: "remaining", label: "Remaining" },
-  { id: "in_progress", label: "In progress" }, { id: "done", label: "Completed" },
-];
+type Tab = RequirementTab;
 
-function inTab(status: Status, tab: Tab): boolean {
-  if (tab === "all") return true;
-  if (tab === "remaining") return status === "remaining" || status === "planned";
-  return status === tab;
-}
+const TABS: { id: Tab; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "remaining", label: "Remaining" },
+  { id: "in_progress", label: "In progress" },
+  { id: "done", label: "Completed" },
+  { id: "needs_review", label: "Needs review" },
+];
 
 function statusIcon(status: Status): HTMLElement {
   const icon = el("span", `req-icon is-${status}`, status === "done" ? "✓" : "");
@@ -95,11 +109,63 @@ function statusIcon(status: Status): HTMLElement {
 
 function requirementRow(item: RequirementItem): HTMLElement {
   const row = el("li", "req-row");
-  const title = el("span", "req-title", item.title || "—");
-  const hints = [item.note, item.auditOnly ? "Confirmed by your degree audit" : ""].filter(Boolean).join(" · ");
-  if (hints) title.title = hints;
-  row.append(statusIcon(item.status), el("span", "req-code", displayCode(item.code)), title,
-             el("span", "req-credits", item.credits === null ? "" : String(item.credits)));
+  const content = el("div", "req-title");
+  const needsReview = item.reviewReasons.length > 0;
+
+  content.append(el("span", "", item.title || "?"));
+
+  if (item.explanation) {
+    content.append(el("p", "muted", item.explanation));
+  }
+
+  if (item.evidenceCourseCodes.length > 0) {
+    const courses = item.evidenceCourseCodes
+      .map((code) => displayCode(code))
+      .join(", ");
+
+    content.append(el("p", "muted", `Evidence: ${courses}`));
+  }
+
+  if (needsReview) {
+    content.append(el("strong", "", "Needs review"));
+
+    const reasons = el("ul", "muted");
+    for (const reason of item.reviewReasons) {
+      reasons.append(el("li", "", reason));
+    }
+    content.append(reasons);
+  }
+
+  const redundantWaiverNote =
+    item.code === "FYS"
+    && item.status === "done"
+    && item.note === "Waived: past the first year"
+    && item.explanation.length > 0;
+
+  if (item.note && !redundantWaiverNote) {
+    content.append(el("p", "muted", item.note));
+  }
+
+  const icon = needsReview
+    ? el("span", "req-icon", "?")
+    : statusIcon(item.status);
+
+  if (needsReview) {
+    icon.setAttribute("role", "img");
+    icon.setAttribute("aria-label", "Needs review");
+  }
+
+  row.append(
+    icon,
+    el("span", "req-code", displayCode(item.code)),
+    content,
+    el(
+      "span",
+      "req-credits",
+      item.credits === null ? "" : String(item.credits)
+    )
+  );
+
   return row;
 }
 
@@ -112,7 +178,11 @@ function requirementColumn(g: RequirementGroup, tab: Tab): HTMLElement {
   fill.style.width = `${g.total ? (g.done / g.total) * 100 : 0}%`;
   track.append(fill);
   const list = el("ul", "req-list");
-  for (const item of g.items) if (inTab(item.status, tab)) list.append(requirementRow(item));
+  for (const item of g.items) {
+    if (matchesRequirementTab(item, tab)) {
+      list.append(requirementRow(item));
+    }
+  }
   if (!list.children.length) list.append(el("li", "muted", "Nothing here"));
   col.append(head, track, list);
   return col;
@@ -180,3 +250,4 @@ export function renderDashboardPage(container: HTMLElement): void {
       }
     });
 }
+

@@ -324,3 +324,167 @@ TEST(AdvisorTest, AuditVerdictBeatsWaiver) {
     AuditReport r = run(withCredits(60), {}, { { "FYS", ReqStatus::REMAINING } });
     EXPECT_EQ(itemAt(r, "gen_ed", "FYS").status, ReqStatus::REMAINING);
 }
+
+// ---------- requirement explanations ----------
+
+TEST(AdvisorExplanationTest, CompletedCourseIncludesEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("CS110", "A", 4)));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "cs", "CS110");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"CS110"}));
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_NE(item.explanation.find("CS110"), string::npos);
+    EXPECT_TRUE(item.reviewReasons.empty());
+}
+
+TEST(AdvisorExplanationTest, FailedCourseIsNotUsedAsEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("CS110", "F", 4)));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "cs", "CS110");
+
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_TRUE(item.reviewReasons.empty());
+}
+
+TEST(AdvisorExplanationTest, MissingAuditVerdictNeedsReview) {
+    AuditReport report = run(student());
+    const auto& item = itemAt(report, "gen_ed", "FYS");
+
+    EXPECT_TRUE(item.auditOnly);
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_FALSE(item.reviewReasons.empty());
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+}
+
+TEST(AdvisorExplanationTest, CompletedAuditVerdictNeedsNoReview) {
+    AuditReport report = run(
+        student(), {}, {{"FYS", ReqStatus::DONE}}
+    );
+    const auto& item = itemAt(report, "gen_ed", "FYS");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_TRUE(item.reviewReasons.empty());
+
+    // This verdict comes from the audit, not a matched course.
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+}
+
+TEST(AdvisorExplanationTest, WaiverClearsMissingVerdictWarning) {
+    AuditReport report = run(withCredits(30));
+    const auto& item = itemAt(report, "gen_ed", "FYS");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_NE(item.explanation.find("Waived"), string::npos);
+    EXPECT_TRUE(item.reviewReasons.empty());
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+}
+
+TEST(AdvisorExplanationTest, ExplicitRemainingVerdictOverridesWaiver) {
+    AuditReport report = run(
+        withCredits(60), {}, {{"FYS", ReqStatus::REMAINING}}
+    );
+    const auto& item = itemAt(report, "gen_ed", "FYS");
+
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_EQ(item.explanation.find("Waived"), string::npos);
+
+    // An explicit unmet verdict is different from missing information.
+    EXPECT_TRUE(item.reviewReasons.empty());
+}
+
+TEST(AdvisorExplanationTest, CountsRequirementsNeedingReview) {
+    AuditReport missing = run(student());
+
+    // In these toy rules, FYS is the only audit-only requirement
+    // without a supplied verdict.
+    EXPECT_EQ(missing.summary.needsReviewCount, 1);
+
+    AuditReport confirmed = run(
+        student(), {}, {{"FYS", ReqStatus::DONE}}
+    );
+    EXPECT_EQ(confirmed.summary.needsReviewCount, 0);
+
+    AuditReport waived = run(withCredits(30));
+    EXPECT_EQ(waived.summary.needsReviewCount, 0);
+}
+
+TEST(AdvisorExplanationTest, CompletedElectiveIncludesEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("CS436")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "CS436");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"CS436"}));
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_NE(item.explanation.find("CS436"), string::npos);
+    EXPECT_TRUE(item.reviewReasons.empty());
+}
+
+TEST(AdvisorExplanationTest, EmptyElectiveSlotExplainsWhatRemains) {
+    AuditReport report = run(student());
+    const auto& item = itemAt(report, "elective", "CS4XX");
+
+    EXPECT_TRUE(item.isPlaceholder);
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_FALSE(item.explanation.empty());
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+}
+
+TEST(AdvisorExplanationTest, InProgressElectiveIsNotCompleted) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(taking("CS436")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "CS436");
+
+    EXPECT_EQ(item.status, ReqStatus::IN_PROGRESS);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"CS436"}));
+    EXPECT_NE(item.explanation.find("in progress"), string::npos);
+}
+
+TEST(AdvisorExplanationTest, DistributionSlotIncludesMatchedCourse) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("ART100")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "gen_ed", "ART100");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"ART100"}));
+    EXPECT_FALSE(item.explanation.empty());
+}
+
+TEST(AdvisorExplanationTest, FreeElectiveIncludesEvidence) {
+    Student s = student();
+    ASSERT_TRUE(s.addRecord(done("MUSIC111")));
+
+    AuditReport report = run(s);
+    const auto& item = itemAt(report, "elective", "MUSIC111");
+
+    EXPECT_EQ(item.status, ReqStatus::DONE);
+    EXPECT_EQ(item.evidenceCourseCodes, (vector<string>{"MUSIC111"}));
+    EXPECT_FALSE(item.explanation.empty());
+}
+
+TEST(AdvisorExplanationTest, EstimatedFreeSlotHasNoCourseEvidence) {
+    AuditReport report = run(student(), {}, {}, 60);
+    const auto& item = itemAt(report, "elective", "FREE");
+
+    EXPECT_TRUE(item.isPlaceholder);
+    EXPECT_EQ(item.status, ReqStatus::REMAINING);
+    EXPECT_TRUE(item.evidenceCourseCodes.empty());
+    EXPECT_NE(item.explanation.find("estimate"), string::npos);
+}

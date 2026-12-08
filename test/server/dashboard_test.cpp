@@ -130,3 +130,133 @@ TEST(DashboardJsonTest, Requirements) {
     EXPECT_TRUE(sawWp);
     EXPECT_EQ(body["version"]["id"], "cs_bs_2023");
 }
+
+// ---- requirement explanations ----
+
+static const json& requirementItem(
+    const json& body,
+    const string& groupId,
+    const string& code
+) {
+    for (const json& item : group(body, groupId).at("items")) {
+        if (item.at("code") == code) {
+            return item;
+        }
+    }
+
+    throw runtime_error("no requirement " + code + " in " + groupId);
+}
+
+TEST(DashboardExplanationTest, EveryItemIncludesExplanationFields) {
+    const json body = dashboard();
+
+    ASSERT_TRUE(body.at("requirements").is_array());
+    ASSERT_FALSE(body.at("requirements").empty());
+
+    for (const json& g : body.at("requirements")) {
+        for (const json& item : g.at("items")) {
+            SCOPED_TRACE(item.at("code").get<string>());
+
+            ASSERT_TRUE(item.contains("explanation"));
+            EXPECT_TRUE(item.at("explanation").is_string());
+
+            ASSERT_TRUE(item.contains("evidenceCourseCodes"));
+            ASSERT_TRUE(item.at("evidenceCourseCodes").is_array());
+
+            for (const json& code : item.at("evidenceCourseCodes")) {
+                EXPECT_TRUE(code.is_string());
+            }
+
+            ASSERT_TRUE(item.contains("reviewReasons"));
+            ASSERT_TRUE(item.at("reviewReasons").is_array());
+
+            for (const json& reason : item.at("reviewReasons")) {
+                EXPECT_TRUE(reason.is_string());
+            }
+        }
+    }
+}
+
+TEST(DashboardExplanationTest, CompletedCourseIncludesEvidence) {
+    const json body = dashboard();
+    const json& item = requirementItem(body, "cs", "CS110");
+
+    EXPECT_EQ(item.at("status"), "done");
+    EXPECT_EQ(item.at("credits"), 4.0);
+
+    EXPECT_FALSE(item.at("explanation").get<string>().empty());
+    EXPECT_EQ(
+        item.at("evidenceCourseCodes"),
+        json::array({"CS110"})
+    );
+    EXPECT_TRUE(item.at("reviewReasons").empty());
+}
+
+TEST(DashboardExplanationTest, MissingAuditVerdictIncludesReviewReason) {
+    // Copy the fixture so other tests keep their original input.
+    AuditData audit = pseudoAudit();
+
+    // Writing Proficiency has no standing-based waiver.
+    audit.slotStatus.erase("WP");
+
+    const json body = dashboardJson(realApp(), audit, "2026FA");
+    const json& item = requirementItem(body, "gen_ed", "WP");
+
+    EXPECT_TRUE(item.at("auditOnly").get<bool>());
+    EXPECT_EQ(item.at("status"), "remaining");
+    EXPECT_FALSE(item.at("explanation").get<string>().empty());
+
+    ASSERT_TRUE(item.at("reviewReasons").is_array());
+    EXPECT_FALSE(item.at("reviewReasons").empty());
+    EXPECT_TRUE(item.at("evidenceCourseCodes").empty());
+}
+
+TEST(DashboardExplanationTest, ExplicitRemainingVerdictNeedsNoReview) {
+    AuditData audit = pseudoAudit();
+    audit.slotStatus["WP"] = ReqStatus::REMAINING;
+
+    const json body = dashboardJson(realApp(), audit, "2026FA");
+    const json& item = requirementItem(body, "gen_ed", "WP");
+
+    EXPECT_EQ(item.at("status"), "remaining");
+    EXPECT_FALSE(item.at("explanation").get<string>().empty());
+    EXPECT_TRUE(item.at("reviewReasons").empty());
+}
+
+TEST(DashboardExplanationTest, WaiverHasExplanationWithoutReviewReason) {
+    AuditData audit = pseudoAudit();
+    audit.slotStatus.erase("FYS");
+
+    const json body = dashboardJson(realApp(), audit, "2026FA");
+    const json& item = requirementItem(body, "gen_ed", "FYS");
+
+    EXPECT_EQ(item.at("status"), "done");
+    EXPECT_NE(
+        item.at("explanation").get<string>().find("Waived"),
+        string::npos
+    );
+    EXPECT_TRUE(item.at("reviewReasons").empty());
+    EXPECT_TRUE(item.at("evidenceCourseCodes").empty());
+}
+
+TEST(DashboardExplanationTest, SummaryMatchesReviewItemCount) {
+    AuditData audit = pseudoAudit();
+    audit.slotStatus.erase("WP");
+
+    const json body = dashboardJson(realApp(), audit, "2026FA");
+
+    int reviewCount = 0;
+    for (const json& g : body.at("requirements")) {
+        for (const json& item : g.at("items")) {
+            if (!item.at("reviewReasons").empty()) {
+                ++reviewCount;
+            }
+        }
+    }
+
+    ASSERT_GT(reviewCount, 0);
+    EXPECT_EQ(
+        body.at("summary").at("needsReviewCount").get<int>(),
+        reviewCount
+    );
+}

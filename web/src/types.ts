@@ -40,6 +40,9 @@ export interface RequirementItem {
   isPlaceholder: boolean;
   auditOnly: boolean;
   note: string;
+  explanation: string;
+  evidenceCourseCodes: string[];
+  reviewReasons: string[];
 }
 
 export interface RequirementGroup { id: Group; name: string; done: number; total: number; items: RequirementItem[] }
@@ -52,6 +55,7 @@ export interface DashboardSummary {
   gpa: number | null;
   requirementsLeft: number;
   inProgressCount: number;
+  needsReviewCount: number;
 }
 
 export interface Health { status: "ok"; courses: number; dataErrors: string[] }

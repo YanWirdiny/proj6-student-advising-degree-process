@@ -81,7 +81,35 @@ public:
         out.credits = best ? pool_.at(*best).credits : creditsOf(out.code);
         out.status  = best ? pool_.at(*best).status : ReqStatus::REMAINING;
         if (alternatives.size() > 1) out.note = "Any of: " + join(alternatives, ", ");
-        if (best) majorUsed_.insert(*best);
+        if (best) {
+            majorUsed_.insert(*best);
+            out.evidenceCourseCodes.push_back(*best);
+
+            switch (out.status) {
+                case ReqStatus::DONE:
+                    out.explanation =
+                        "Completed " + *best + " counts toward this requirement.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    out.explanation =
+                        *best + " is in progress. This requirement is not yet completed.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    out.explanation =
+                        *best + " is planned. This requirement is not yet completed.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    break;
+            }
+        } else {
+            out.explanation =
+                "No available qualifying course was matched. Required: "
+                + join(alternatives, " or ") + ".";
+        }
+
         return out;
     }
 
@@ -107,10 +135,36 @@ public:
                 s.title = titleOf(code);
                 s.credits = pool_.at(code).credits;
                 s.status = pool_.at(code).status;
+                s.evidenceCourseCodes.push_back(code);
+
+                switch (s.status) {
+                    case ReqStatus::DONE:
+                        s.explanation =
+                            "Completed " + code + " fills this requirement slot.";
+                        break;
+
+                    case ReqStatus::IN_PROGRESS:
+                        s.explanation =
+                            code + " is in progress and is assigned to this slot. "
+                            "The requirement is not yet completed.";
+                        break;
+
+                    case ReqStatus::PLANNED:
+                        s.explanation =
+                            code + " is planned for this slot. "
+                            "The requirement is not yet completed.";
+                        break;
+
+                    case ReqStatus::REMAINING:
+                        break;
+                }
             } else {
                 s.code = slotCode;
                 s.title = slotTitle;
                 s.isPlaceholder = true;
+                s.explanation =
+                    "No eligible unused course was matched to this slot. "
+                    "One qualifying course is still needed under the current evaluation.";
             }
             out.push_back(s);
         }
@@ -127,7 +181,41 @@ public:
         s.isPlaceholder = true;
         s.auditOnly = true;
         auto it = slotStatus.find(code);
-        s.status = it == slotStatus.end() ? ReqStatus::REMAINING : it->second;
+
+        if (it == slotStatus.end()) {
+            s.status = ReqStatus::REMAINING;
+            s.explanation =
+                "This requirement cannot be evaluated from course records alone.";
+
+            s.reviewReasons.push_back(
+                "No verdict was found in the uploaded degree audit."
+            );
+        } else {
+            s.status = it->second;
+
+            switch (s.status) {
+                case ReqStatus::DONE:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as completed.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as in progress.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    s.explanation =
+                        "The supplied audit status marks this requirement as planned.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    s.explanation =
+                        "The uploaded degree audit reports this requirement as remaining.";
+                    break;
+            }
+        }
+
         return s;
     }
 
@@ -150,6 +238,27 @@ public:
             s.credits = taken.credits;
             s.status = taken.status;
             s.note = "Free elective";
+            s.evidenceCourseCodes.push_back(code);
+
+            switch (s.status) {
+                case ReqStatus::DONE:
+                    s.explanation =
+                        "Completed " + code + " is listed as a free elective.";
+                    break;
+
+                case ReqStatus::IN_PROGRESS:
+                    s.explanation =
+                        code + " is in progress and is listed as a free elective.";
+                    break;
+
+                case ReqStatus::PLANNED:
+                    s.explanation =
+                        code + " is planned as a free elective.";
+                    break;
+
+                case ReqStatus::REMAINING:
+                    break;
+            }
             out.push_back(s);
         }
         return out;
@@ -240,6 +349,9 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
         if (!slotStatus.count(slot.code) && waivedAt(student.standing(), slot.waivedFromStanding)) {
             item.status = ReqStatus::DONE;
             item.note = "Waived: past the first year";
+            item.explanation =
+                "Waived under the configured standing-based rule.";
+            item.reviewReasons.clear();
         }
         genEd.items.push_back(item);
     }
@@ -287,6 +399,9 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
         s.title = "Free Elective";
         s.isPlaceholder = true;
         s.note = "Any course, to reach the credits required";
+        s.explanation =
+            "An estimated free-elective slot toward the total credit requirement. "
+            "The estimate assumes 3 credits per unfilled slot.";
         electives.items.push_back(s);
     }
 
@@ -299,10 +414,20 @@ AuditReport auditStudent(const Student& student, const Courses& catalog, const M
     sum.creditsPlanned    = a.creditsWithStatus(ReqStatus::PLANNED);
     sum.creditsRequired   = rules.creditsRequired;
     sum.gpa               = student.gpa();
-    for (const auto& g : report.groups)
+    for (const auto& g : report.groups) {
         for (const auto& i : g.items) {
-            if (i.status != ReqStatus::DONE)        ++sum.requirementsLeft;
-            if (i.status == ReqStatus::IN_PROGRESS) ++sum.inProgressCount;
+            if (i.status != ReqStatus::DONE) {
+                ++sum.requirementsLeft;
+            }
+
+            if (i.status == ReqStatus::IN_PROGRESS) {
+                ++sum.inProgressCount;
+            }
+
+            if (!i.reviewReasons.empty()) {
+                ++sum.needsReviewCount;
+            }
         }
+    }
     return report;
 }
