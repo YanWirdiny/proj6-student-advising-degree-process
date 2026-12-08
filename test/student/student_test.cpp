@@ -149,3 +149,21 @@ TEST(StudentGpaTest, FailCountsZeroPoints) {
 TEST(StudentGpaTest, NoGradedCredit) {
     EXPECT_EQ(makeStudent().gpa(), -1);
 }
+
+TEST(StudentGpaTest, FilteredGpaUsesSelectedCourses) {
+    Student s = makeStudent();
+
+    s.addRecord(done("CS110", "2024FA", "A", 4));
+    s.addRecord(done("CS210", "2025SP", "B", 4));
+    s.addRecord(done("ENGL101", "2024FA", "C", 3));
+
+    EXPECT_DOUBLE_EQ(s.gpaForCourses({"CS110", "CS210"}), 3.5);
+}
+
+TEST(StudentGpaTest, FilteredGpaNoMatchingCourses) {
+    Student s = makeStudent();
+
+    s.addRecord(done("CS110", "2024FA", "A", 4));
+
+    EXPECT_DOUBLE_EQ(s.gpaForCourses({"CS310"}), -1);
+}

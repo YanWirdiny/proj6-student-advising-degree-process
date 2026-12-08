@@ -58,6 +58,9 @@ public:
     // policy is not modelled yet. Returns -1 when there is no graded UMB credit.
     double        gpa()               const;
 
+    // Calculates GPA for the specified courses.
+    double gpaForCourses(const vector<string>& codes) const;
+
 private:
     StudentInfo               info_;
     vector<CourseRecord> records_;
