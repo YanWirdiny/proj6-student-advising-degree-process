@@ -346,7 +346,7 @@ TEST_F(ServerTest, UploadRejectsTooLarge) {
     EXPECT_EQ(json::parse(res->body)["error"], "the file is too large (max 5 MB)");
 }
 
-TEST_F(ServerTest, UploadDropsPlannedCoursesTheAuditShowsAsTaken) {
+TEST_F(ServerTest, UploadDropsTakenCoursesAndImportsRegistrations) {
     if (!pdftotextAvailable()) GTEST_SKIP() << "pdftotext not installed (brew install poppler)";
     PlanEntry added;
     string error;
@@ -357,7 +357,13 @@ TEST_F(ServerTest, UploadDropsPlannedCoursesTheAuditShowsAsTaken) {
     json warnings = json::parse(up->body)["warnings"];
     EXPECT_NE(find(warnings.begin(), warnings.end(),
                    "CS110 was removed from your plan: the audit shows it as taken"), warnings.end());
-    EXPECT_TRUE(plan_.entries().empty());
+    EXPECT_NE(find(warnings.begin(), warnings.end(),
+                   "CS430 is in your plan for Spring 2027: the audit shows you registered for it"), warnings.end());
+    // The Spring 2027 registrations are now plan entries (assumes today is before Spring 2027).
+    vector<string> codes;
+    for (const PlanEntry& e : plan_.entries()) codes.push_back(e.courseCode);
+    if (termOrder(currentTerm()) < termOrder("2027SP"))
+        EXPECT_EQ(codes, (vector<string>{ "ART104L", "CS430", "CS438" }));
 }
 
 // ---- plan entries over HTTP ----

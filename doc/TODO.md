@@ -5,7 +5,8 @@ What is left to do, lined up with the GitHub project board
 in board priority order: Must, then Should, then Could, then Information. Each ticket lists what is
 done (with the commits that did it), what remains, and the questions the team still has to answer.
 
-Last reviewed: 2026-12-03, against commit `7a1ed22`.
+Last reviewed: 2026-12-09, against commit `400d104` plus the uncommitted planner work on
+`yanmoise/feature/add-from-search`.
 
 ## Table of contents
 * [Summary](#summary)
@@ -26,9 +27,9 @@ Last reviewed: 2026-12-03, against commit `7a1ed22`.
 |[#13](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/13)|Identify prerequisite bottlenecks|Backlog (Must)|Not started|
 |drafts|Project Goal, Stakeholder list|Backlog (Must)|Covered by #11 and the README|
 |[#1](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/1)|Scope course and major requirement data|Backlog (Should)|Done in practice|
-|[#14](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/14)|Creating Degree Plans|Backlog (Should)|Estimate only|
+|[#14](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/14)|Creating Degree Plans|Backlog (Should)|Plan storage built; ordering algorithm not started|
 |[#3](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/3)|Architecture|Ready|Mostly documented|
-|[#5](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/5)|Academic Plan|Backlog (Could)|Tree only|
+|[#5](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/5)|Academic Plan|Backlog (Could)|Mostly built|
 |[#6](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/6)|Four year plan approval and comment|Backlog (Could)|Not started|
 |[#4](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/4)|Advising appointment and scheduling|Backlog (Could)|Not started|
 |[#16](https://github.com/YanWirdiny/proj6-student-advising-degree-process/issues/16)|Personalized Academic Activity Recommendations|Backlog (Could)|Not started|
@@ -103,11 +104,14 @@ defined in [data-contract.md](data-contract.md).
 - [ ] BC290 is not in the catalog (reported at every start).
 
 ### #14 Creating Degree Plans
-**Done**: an estimate of the expected graduation term (`expectedGraduation`, 15 credits per term).
+**Done**: an estimate of the expected graduation term (`expectedGraduation`, 15 credits per term),
+now never earlier than the last planned term. Plan storage (`400d104` and the planner branch):
+`data/plan.json`, `POST`, `PATCH`, `DELETE /api/plan/entries` with server-side checks
+(`checkPlacement`); courses registered for a coming term join the plan on upload.
 
 **Remaining**
-- [ ] Plan storage: `data/plan.json` and the endpoints `POST`, `PATCH`, `DELETE /api/plan/entries`
-      (already specified in the data contract as Planned). Shared with #5.
+- [x] Plan storage: `data/plan.json` and the endpoints `POST`, `PATCH`, `DELETE /api/plan/entries`.
+      Shared with #5.
 - [ ] Algorithm that orders the remaining courses into future terms: prerequisites in earlier
       terms, co-requisites together, a credit limit per term, bottleneck courses first (from #13).
 - [ ] Semesters remaining computed from that plan instead of the estimate.
@@ -126,13 +130,16 @@ per-student data, what loads at startup vs. on demand, and the main requests.
 
 ### #5 Academic Plan
 **Done**: the courses and prerequisites are a directed graph (each course a node, each prerequisite
-an edge), drawn as the plan tree (`f7f6302`).
+an edge), drawn as the plan tree (`f7f6302`). The student plans in that tree (planner branch):
+`+ Add` from search, drag between terms or ← →, remove with ✕; refusals are explained; courses
+that lost a prerequisite are marked in red.
 
 **Remaining**
-- [ ] Plan storage (see #14).
-- [ ] Drag a course into a future term, and `+ Add` from search.
-- [ ] Refuse or highlight a course placed before or in the same term as a prerequisite, and name
-      the missing prerequisite.
+- [x] Plan storage (see #14).
+- [x] Drag a course into a future term, and `+ Add` from search.
+- [x] Refuse or highlight a course placed before or in the same term as a prerequisite, and name
+      the missing prerequisite. (Both: placing is refused with the missing course named; removing
+      a prerequisite is allowed and the courses that lose it are highlighted.)
 - [ ] Flag a course that does not count toward the degree.
 - [ ] Credit overload per term.
 

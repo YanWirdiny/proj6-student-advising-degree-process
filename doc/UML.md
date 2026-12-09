@@ -60,6 +60,7 @@ flowchart LR
   subgraph data["Data files"]
     catalog[("catalog/*.json")]
     student[("data/student.json")]
+    plan[("data/plan.json")]
   end
 
   subgraph scraperExe["scraper (program)"]
@@ -88,6 +89,7 @@ flowchart LR
   studentPkg --> catalogPkg
   serverLib -->|runs| poppler
   serverLib -->|reads / writes| student
+  serverLib -->|reads / writes| plan
   pdf -->|upload| web
   browser --> web
   web -->|"HTTP /api (JSON)"| serverLib
@@ -98,9 +100,9 @@ flowchart LR
 |catalog|`src/catalog`|Courses, course codes, terms, major rules; loading and checking the catalog files.|nlohmann/json|
 |student|`src/student`|A student's course records, GPA and standing; parsing degree-audit text.|catalog|
 |advisor|`src/advisor`|Status of every degree requirement for one student.|catalog, student|
-|server_lib|`src/server`|HTTP routes, JSON responses, PDF text extraction, student storage.|backend, cpp-httplib|
+|server_lib|`src/server`|HTTP routes, JSON responses, PDF text extraction, student and plan storage, plan checks.|backend, cpp-httplib|
 |scraper_lib|`src/scraper`|Fetches UMB pages and writes the scraped catalog files.|catalog types, libcurl|
-|web|`web/src`|Pages, search, plan tree.|HTTP API only|
+|web|`web/src`|Pages, search, plan tree; adding, moving and removing planned courses.|HTTP API only|
 
 The backend never includes server or scraper code, and the frontend knows the backend only through
 the HTTP API.
@@ -396,6 +398,7 @@ classDiagram
     <<struct>>
     +string code
     +string term
+    +double credits
   }
 
   class RequirementItemStatus {
@@ -489,6 +492,61 @@ classDiagram
     +get() optional~AuditData~
   }
 
+  class PlanEntry {
+    <<struct>>
+    +string id
+    +string courseCode
+    +string termId
+    +bool isPlaceholder
+  }
+
+  class PlanStore {
+    -string path_
+    -mutex mutex_
+    -int nextId_
+    -vector~PlanEntry~ entries_
+    +PlanStore(string path)
+    +load(errors) bool
+    +entries() vector~PlanEntry~
+    +find(string id) optional~PlanEntry~
+    +add(string courseCode, string termId, PlanEntry added, string error) bool
+    +setTerm(string id, string termId, PlanEntry moved, string error) bool
+    +remove(string id, string error) bool
+    +clear(string error) bool
+    +dropTaken(AuditData audit, dropped, string error) bool
+    +importRegistered(AuditData audit, string currentTerm, added, string error) bool
+  }
+
+  class Placement {
+    <<struct>>
+    +PlacementProblem problem
+    +string message
+    +vector~string~ courses
+    +ok() bool
+  }
+
+  class PlacementProblem {
+    <<enumeration>>
+    NONE
+    INVALID_TERM
+    UNKNOWN_COURSE
+    PAST_TERM
+    ALREADY_TAKEN
+    ALREADY_PLANNED
+    UNMET_PREREQS
+    BREAKS_LATER
+  }
+
+  class PlanRules {
+    <<utility>>
+    +checkPlacement(Courses catalog, AuditData audit, plan, string courseCode, string termId, string currentTerm, string movingId)$ Placement
+    +unmetPrereqs(Courses catalog, AuditData audit, plan, PlanEntry entry)$ vector~string~
+    +auditThrough(AuditData audit, string currentTerm)$ AuditData
+    +takenRecord(string code, AuditData audit)$ CourseRecord
+    +planToJson(int nextId, entries)$ json
+    +planEntriesFromJson(json j, int nextId)$ vector~PlanEntry~
+  }
+
   class SearchParams {
     <<struct>>
     +string q
@@ -508,7 +566,8 @@ classDiagram
     <<utility>>
     +loadAppData(string dataDir)$ AppData
     +registerRoutes(Server server, AppData app)$
-    +registerStudentRoutes(Server server, AppData app, StudentStore store)$
+    +registerStudentRoutes(Server server, AppData app, StudentStore store, PlanStore plan)$
+    +currentTerm()$ string
     +healthJson(AppData app)$ json
     +courseJson(Course course)$ json
     +catalogGroup(Course course)$ string
@@ -520,7 +579,7 @@ classDiagram
 
   class Dashboard {
     <<utility>>
-    +dashboardJson(AppData app, AuditData audit, string currentTerm)$ json
+    +dashboardJson(AppData app, AuditData audit, string currentTerm, planEntries)$ json
     +displayName(string auditName)$ DisplayName
     +expectedGraduation(AuditData audit, double creditsStillNeeded)$ string
   }
@@ -551,12 +610,29 @@ classDiagram
   Dashboard ..> Advisor : auditStudent
   Dashboard ..> DisplayName
   StudentStore ..> StudentStoreJson : file format
+  PlanStore "1" *-- "*" PlanEntry : planned courses
+  App ..> PlanStore : routes /api/plan/entries
+  App ..> PlanRules : checks before saving
+  PlanRules ..> Placement
+  Placement --> PlacementProblem
+  PlanStore ..> PlanRules : file format, takenRecord
+  Dashboard ..> PlanRules : auditThrough, unmetPrereqs
 ```
 
 * **AppData** is loaded once at startup and only read afterwards, so routes share it without a lock.
 * **StudentStore** changes while the server runs (uploads, removals). HTTP requests run on several
   threads, so every access goes through `mutex_`. Saving writes a temporary file and renames it, so
   a crash never leaves half a file.
+* **Files.** `app.cpp` loads the data and builds the JSON bodies; the routes are in
+  `routes_catalog.cpp`, `routes_student.cpp` and `routes_plan.cpp`, which share `routes.h`
+  (`sendJson`, `sendNoAudit`, reading a JSON body). The plan's rules (`PlanRules` above) are
+  `plan_rules.h`; its storage (`PlanStore`) is `plan_store.h`.
+* **PlanStore** holds the planned courses (`data/plan.json`) with the same locking and saving as
+  `StudentStore`. It does not check placements: a route calls `checkPlacement` first, then saves.
+  The check and the save are two steps, acceptable for one local user.
+* **The planner view of the audit** (`auditThrough`) leaves out registrations for a later term:
+  those are plan entries (copied on upload by `importRegistered`). The dashboard and every plan
+  check use it, so no course is counted twice.
 * Response bodies are built by plain functions (`healthJson`, `searchJson`, `meJson`,
   `dashboardJson`), which tests call without starting a server.
 
@@ -672,48 +748,77 @@ and saves them with `CourseStorage` (`catalog/cs_courses.json`) and `Requirement
 
 ### Frontend modules
 The frontend has no classes of its own beyond one error type; it is organized in modules. Arrows
-point from the importing module to the imported one.
+point from the importing module to the imported one. `dom.ts` (`el`, `svg`) and `format.ts`
+(`displayCode`) are used by almost every module and left out of the arrows.
 
 ```mermaid
 flowchart TB
   main["main.ts<br/>page shell, hash routing"]
-  dash["dashboard-page.ts<br/>header, stat cards, requirements"]
+  dash["dashboard-page.ts<br/>puts the cards together;<br/>runs remove and move"]
+  header["dashboard-header.ts<br/>welcome, stat cards"]
+  card["plan-card.ts<br/>tree card: question, result, tree"]
+  reqs["requirements-card.ts<br/>requirements, status tabs"]
   audit["audit-page.ts<br/>drop zone, parsed results"]
-  search["search.ts<br/>navbar search dropdown"]
+  search["search.ts<br/>navbar box, dropdown, filters"]
+  row["search-row.ts<br/>one result: state, + Add, term picker"]
   tree["plan-tree.ts<br/>draws the tree as SVG"]
-  layout["layout-tree.ts<br/>layoutTree: lanes, bands, edges<br/>(pure, unit-tested)"]
+  interact["tree-interactions.ts<br/>drag, ← →, ✕"]
+  layout["layout-tree.ts<br/>layoutTree, columnAt<br/>(pure, unit-tested)"]
+  state["plan-state.ts<br/>shared copy of the dashboard data;<br/>add, move, remove, refresh"]
+  model["plan-model.ts<br/>terms, course state, wording<br/>(pure, unit-tested)"]
+  filter["requirement-filter.ts<br/>which items a tab shows<br/>(pure, unit-tested)"]
   api["api.ts<br/>fetch wrapper, ApiRequestError"]
   types["types.ts<br/>contract types"]
-  format["format.ts<br/>displayCode"]
   server[("advisor HTTP API")]
 
   main --> dash
   main --> audit
   main --> search
-  dash --> tree
+  dash --> header
+  dash --> card
+  dash --> reqs
+  dash --> state
+  card --> tree
+  reqs --> filter
   tree --> layout
-  dash --> api
-  audit --> api
+  tree --> interact
+  interact --> layout
+  search --> row
+  search --> state
+  row --> state
+  audit --> state
+  state --> api
+  dash --> model
+  row --> model
+  tree --> model
+  interact --> model
+  state --> model
   search --> api
+  audit --> api
   api -->|/api/*| server
-  dash --> format
-  audit --> format
-  search --> format
-  tree --> format
   layout --> types
+  model --> types
   api --> types
 ```
 
 |Module|Main export|Role|
 | --- | --- | --- |
 |`main.ts`|(entry point)|Builds the navbar and switches pages on the URL hash (`#/`, `#/audit`).|
-|`dashboard-page.ts`|`renderDashboardPage`|Calls `/api/me/dashboard`; renders the header, the plan tree and the requirements card.|
-|`audit-page.ts`|`renderAuditPage`|Upload, results table, replace and remove.|
-|`search.ts`|`mountSearch`|Search box, results dropdown, filter pills, keyboard shortcuts.|
-|`plan-tree.ts`|`drawPlanTree`|Paints the layout as SVG.|
-|`layout-tree.ts`|`layoutTree`, `bandOf`, `edgePath`|Computes coordinates. No DOM, so `node --test` runs its tests.|
-|`api.ts`|`api`, `ApiRequestError`|One function per endpoint; non-2xx responses become `ApiRequestError`.|
-|`types.ts`|contract types|Mirrors the shared types of the data contract.|
+|`dashboard-page.ts`|`renderDashboardPage`|The Dashboard: loads from `plan-state`, redraws on every plan change while on screen, and runs removing (asks first when another planned course needs the course) and moving. Keeps the tree scroll and the requirements tab across redraws.|
+|`dashboard-header.ts`|`dashboardHeader`|Welcome line and the three stat cards.|
+|`plan-card.ts`|`planCard`, `PlanCardUi`|The plan card: the confirmation before a removal, the result line (shown on failure, read aloud on success), the empty-plan message, and the tree.|
+|`requirements-card.ts`|`requirementsCard`, `RequirementsView`|Full Degree Requirements: one column per group, status tabs, one row per item.|
+|`audit-page.ts`|`renderAuditPage`|Upload, results table, replace and remove. Refreshes `plan-state` after an upload or a removal.|
+|`search.ts`|`mountSearch`|Search box, results dropdown, filter pills, keyboard shortcuts. Rows come from `search-row.ts` and update on every plan change.|
+|`search-row.ts`|`resultRow`|One result: Completed, In progress, `✓ Planned · term`, or `+ Add` with a term picker and the server's answer.|
+|`plan-tree.ts`|`drawPlanTree`, `TreeOptions`|Paints the layout as SVG: bands, drop zones, header, edges, courses; a planned course that lost a prerequisite gets the warning.|
+|`tree-interactions.ts`|`addDrag`, `addArrowKeys`, `addRemove`|What a planned course reacts to: pointer dragging between terms, ← →, the ✕ and Delete. Calls back the page (`onMove`, `onRemove`); never the server.|
+|`layout-tree.ts`|`layoutTree`, `columnAt`, `bandOf`, `edgePath`|Computes coordinates, and the term column under a point. No DOM, so `node --test` runs its tests.|
+|`plan-state.ts`|`planState`, `createPlanState`|One shared copy of the dashboard data. Loads once, refetches after `addCourse`, `moveEntry` and `removeEntry`, and notifies listeners. Newer answers win over late older ones. Built by a factory so tests pass a fake server.|
+|`plan-model.ts`|`termLabel`, `plannableTerms`, `adjacentTerm`, `courseState`, `dependentsOf`, `refusalMessage`, `unmetText`|Pure planner logic: which terms can be planned, where a course stands, who needs a course, and the server's refusals in words. Unit-tested.|
+|`requirement-filter.ts`|`matchesRequirementTab`|Which requirement items a status tab shows. Unit-tested.|
+|`api.ts`|`api`, `ApiRequestError`|One function per endpoint, plan entries included; non-2xx responses become `ApiRequestError` carrying the error body.|
+|`dom.ts`, `format.ts`, `types.ts`|`el`, `svg`; `displayCode`; contract types|Shared helpers and the mirror of the data contract's types.|
 
 ## Sequence diagrams
 
@@ -738,6 +843,7 @@ sequenceDiagram
   App->>Loader: loadMajorRules(major_requirements), checkMajorReferences()
   App-->>Main: AppData (catalog, rules, dataErrors)
   Main->>Store: load() reads data/student.json if present
+  Main->>Main: PlanStore.load() reads data/plan.json if present
   Main->>Http: registerRoutes(), registerStudentRoutes(), mount web/dist
   Main->>Http: listen("127.0.0.1", 8080)
 ```
@@ -774,7 +880,10 @@ sequenceDiagram
   end
   Route->>Store: set(audit) writes data/student.json
   Route->>Parser: buildStudent(), crossCheck()
-  Route-->>Page: 200 student, totals, records, warnings
+  Route->>Route: PlanStore.dropTaken(auditThrough(audit, now))
+  Route->>Route: PlanStore.importRegistered(audit, now)
+  Route-->>Page: 200 student, totals, records, warnings (plan changes listed)
+  Page->>Page: planState.refresh()
   Page-->>Student: parsed results to check
 ```
 
@@ -793,14 +902,16 @@ sequenceDiagram
   participant Tree as plan-tree.ts
 
   Student->>Page: open #/
+  Page->>Page: planState.load() (cached after the first answer)
   Page->>Route: GET
   Route->>Store: get()
   alt no audit uploaded
     Route-->>Page: 404
     Page-->>Student: "Upload your degree audit" card
   end
-  Route->>Dash: dashboardJson(app, audit, current term)
-  Dash->>Parser: buildStudent(audit)
+  Route->>Dash: dashboardJson(app, audit, current term, plan entries)
+  Dash->>Dash: auditThrough(audit, current term)
+  Dash->>Parser: buildStudent(planner view)
   Dash->>Adv: auditStudent(student, catalog, rules, distribution, planned, slotStatus)
   Adv-->>Dash: AuditReport
   Dash->>Dash: summary, terms, plan, courses, requirements
@@ -811,6 +922,43 @@ sequenceDiagram
   Layout-->>Tree: nodes, edges, bands
   Tree-->>Page: SVG
   Page-->>Student: header, plan tree, requirements
+```
+
+### Changing the plan
+Adding from search, moving (drag or ← →) and removing follow the same path: the page asks the
+server, which checks and saves; then one refresh updates every part of the page.
+
+```mermaid
+sequenceDiagram
+  actor Student
+  participant UI as search-row.ts / tree-interactions.ts
+  participant Page as dashboard-page.ts
+  participant State as plan-state.ts
+  participant Route as /api/plan/entries
+  participant Rules as checkPlacement
+  participant Plan as PlanStore
+
+  Student->>UI: + Add and a term / drop on a term / ✕
+  UI->>Page: onMove(entry, term) or onRemove(entry)
+  opt removing a course another planned course needs
+    Page-->>Student: "CS 310 needs CS 210. Remove anyway?"
+    Student->>Page: Remove
+  end
+  Page->>State: addCourse / moveEntry / removeEntry
+  State->>Route: POST / PATCH / DELETE
+  Route->>Rules: checkPlacement(catalog, planner view, plan, course, term, now)
+  alt refused
+    Rules-->>Route: problem, message, courses
+    Route-->>State: 400 / 404 / 409 with unmetPrereqs or dependentCourses
+    State-->>Page: refusalMessage(...) in words
+    Page-->>Student: course back in place, reason shown
+  else allowed
+    Route->>Plan: add / setTerm / remove (writes data/plan.json)
+    Route-->>State: 201 / 200 / 204
+    State->>Route: GET /api/me/dashboard
+    State-->>Page: notify listeners (search rows too)
+    Page-->>Student: redrawn tree and requirements
+  end
 ```
 
 ## Design notes
@@ -824,6 +972,11 @@ sequenceDiagram
 * **One direction of dependency.** catalog depends on nothing in the project; student uses catalog;
   advisor uses both; server uses all three. The scraper shares only the catalog types. The
   frontend depends on the HTTP API only.
+* **The server decides, the page asks.** Every plan rule runs in `checkPlacement` on the server.
+  The frontend only chooses what to offer (plannable terms) and words the answers, so the rules
+  live in one place.
+* **One shared copy of the plan.** `plan-state.ts` holds the dashboard data for every part of the
+  page; a change made in search shows in the tree at once, and the reverse.
 * **Pure layout, thin drawing.** In the frontend, `layoutTree` computes every coordinate without
   touching the page, so its rules (chains stay in one lane, dashed edges into unfinished courses)
   are unit-tested; `plan-tree.ts` only paints the result.

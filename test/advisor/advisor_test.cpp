@@ -169,6 +169,14 @@ TEST(AdvisorTest, DoneInProgressPlanned) {
     EXPECT_DOUBLE_EQ(r.summary.gpa, 4.0);
 }
 
+TEST(AdvisorTest, PlannedCourseOutsideTheCatalogUsesTheGivenCredits) {
+    Student s = student();
+    AuditReport r = run(s, { { "ART104L", "2027SP", 3 } });   // not in the catalog: credits from the audit
+    EXPECT_EQ(r.summary.creditsPlanned, 3);
+    AuditReport unknown = run(s, { { "ART104L", "2027SP" } });   // no credits given and no catalog entry
+    EXPECT_EQ(unknown.summary.creditsPlanned, 0);
+}
+
 TEST(AdvisorTest, FailedCourseDoesNotCount) {
     Student s = student();
     s.addRecord(done("CS110", "F", 4));

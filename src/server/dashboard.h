@@ -2,7 +2,7 @@
 #include <string>
 #include "app.h"
 #include "audit_parser.h"
-#include "plan_store.h"
+#include "plan_rules.h"
 using namespace std;
 
 // GET /api/me/dashboard body (doc/data-contract.md): everything the Dashboard page shows, built
@@ -18,9 +18,11 @@ using namespace std;
 //   requirements  the four requirement groups with each item's status
 //   version       which version of the major applies; warnings: assumptions made
 // `currentTerm` ("2026FA") marks the NOW column; passed in so tests don't depend on the clock.
-// `planned`: the student's plan (PlanStore::entries); counted by the Advisor as planned courses.
+// `plan`: the student's plan (PlanStore::entries); counted by the Advisor as planned courses.
+// The audit is read through auditThrough(audit, currentTerm): registrations for later terms are in
+// the plan instead (copied on upload). A planned course the audit shows as taken is not shown twice.
 json dashboardJson(const AppData& app, const AuditData& audit, const string& currentTerm,
-                   const vector<PlanEntry>& planned = {});
+                   const vector<PlanEntry>& plan = {});
 
 // Credits per fall/spring term assumed when estimating graduation.
 constexpr double kCreditsPerTerm = 15;

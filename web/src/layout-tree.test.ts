@@ -1,7 +1,7 @@
 // Run with `npm test` (Node's built-in test runner; Node strips the TypeScript types).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bandOf, edgePath, layoutTree, SIZES } from "./layout-tree.ts";
+import { bandOf, columnAt, edgePath, layoutTree, SIZES } from "./layout-tree.ts";
 import type { Course, Group, PlanEntry, Term } from "./types.ts";
 
 const terms: Term[] = ["2024FA", "2025SP", "2025FA", "2026SP"].map((id, i) => ({
@@ -130,4 +130,24 @@ test("entries in unknown terms are skipped; a retaken course links from its late
   assert.equal(layout.edges.length, 1);
   const second = layout.nodes.find((n) => n.code === "CS110" && n.column === 1)!;
   assert.ok(layout.edges[0].path.startsWith(`M ${second.x + second.width} `));
+});
+
+test("each node carries its plan entry id and missing prerequisites (for remove and warnings)", () => {
+  const planned: PlanEntry = { ...entry("CS310", "2025FA", "cs", "planned"), id: "e3", unmetPrereqs: ["CS210"] };
+  const layout = layoutTree(terms, [entry("CS110", "2024FA"), planned], courses);
+  assert.equal(node(layout, "CS110").entryId, "CS110:2024FA");
+  assert.deepEqual(node(layout, "CS110").unmetPrereqs, []);
+  assert.equal(node(layout, "CS310").entryId, "e3");
+  assert.deepEqual(node(layout, "CS310").unmetPrereqs, ["CS210"]);
+});
+
+test("columnAt finds the term column under a point, -1 outside", () => {
+  const layout = layoutTree(terms, [entry("CS110", "2024FA")], courses, 200);
+  const first = layout.columns[0];
+  assert.equal(columnAt(layout, first.x), 0);                     // left edge belongs to the column
+  assert.equal(columnAt(layout, first.x + 199), 0);
+  assert.equal(columnAt(layout, first.x + 200), 1);               // next column starts here
+  assert.equal(columnAt(layout, layout.columns[3].x + 100), 3);
+  assert.equal(columnAt(layout, first.x - 1), -1);                // side padding
+  assert.equal(columnAt(layout, layout.width), -1);
 });

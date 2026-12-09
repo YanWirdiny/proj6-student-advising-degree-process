@@ -61,9 +61,9 @@ TEST(DashboardJsonTest, Summary) {
     EXPECT_EQ(s["student"]["initials"], "NB");
     EXPECT_EQ(s["student"]["program"], "Computer Science, B.S.");
     EXPECT_EQ(s["student"]["standing"], "Senior");
-    EXPECT_EQ(s["student"]["expectedGrad"], "Spring 2027");   // 103 + 24 in progress >= 120
+    EXPECT_EQ(s["student"]["expectedGrad"], "Spring 2027");   // 103 + 15 now: 2 credits left, one more term
     EXPECT_EQ(s["creditsEarned"], 103.0);
-    EXPECT_EQ(s["creditsInProgress"], 24.0);
+    EXPECT_EQ(s["creditsInProgress"], 15.0);   // Fall 2026 only; Spring 2027 registrations belong to the plan
     EXPECT_EQ(s["creditsRequired"], 120.0);
     EXPECT_NEAR(s["gpa"].get<double>(), 213.70 / 58.0, 1e-9);
     EXPECT_GT(s["requirementsLeft"].get<int>(), 0);
@@ -91,7 +91,7 @@ TEST(DashboardJsonTest, Terms) {
 TEST(DashboardJsonTest, PlanHasEveryCourseInItsTerm) {
     json body = dashboard();
     json plan = body["plan"];
-    EXPECT_EQ(plan.size(), 39u);
+    EXPECT_EQ(plan.size(), 36u);   // 39 audit records minus the 3 registered for Spring 2027 (no plan given)
     bool sawCs110 = false;
     for (const json& e : plan) {
         EXPECT_TRUE(body["courses"].contains(e["courseCode"])) << e["courseCode"];
@@ -122,10 +122,13 @@ static const json* planEntry(const json& body, const string& code) {
 }
 
 TEST(DashboardPlanTest, PlannedCourseAppearsAfterTheAuditCourses) {
-    json body = dashboardWithPlan({ { "e1", "CS436", "2027FA" } });
-    ASSERT_EQ(body["plan"].size(), 40u);   // 39 from the audit + 1
+    // As after an upload: the Spring 2027 registrations (CS430 among them) are plan entries.
+    vector<PlanEntry> plan = { { "e1", "ART104L", "2027SP" }, { "e2", "CS430", "2027SP" },
+                               { "e3", "CS438", "2027SP" }, { "e4", "CS436", "2027FA" } };
+    json body = dashboardWithPlan(plan);
+    ASSERT_EQ(body["plan"].size(), 40u);   // 36 from the audit up to now + 4 planned
     const json& last = body["plan"].back();
-    EXPECT_EQ(last["id"], "e1");
+    EXPECT_EQ(last["id"], "e4");
     EXPECT_EQ(last["courseCode"], "CS436");
     EXPECT_EQ(last["termId"], "2027FA");
     EXPECT_EQ(last["status"], "planned");
@@ -342,4 +345,61 @@ TEST(DashboardExplanationTest, SummaryMatchesReviewItemCount) {
         body.at("summary").at("needsReviewCount").get<int>(),
         reviewCount
     );
+}
+// ---- registrations for a later term (the pseudo-audit: ART104L, CS430, CS438 in Spring 2027) ----
+
+// The plan right after uploading the pseudo-audit: its Spring 2027 registrations imported.
+static vector<PlanEntry> importedPlan() {
+    return { { "e1", "ART104L", "2027SP" }, { "e2", "CS430", "2027SP" }, { "e3", "CS438", "2027SP" } };
+}
+
+TEST(DashboardRegistrationTest, FutureRegistrationsAreNotShownFromTheAudit) {
+    json body = dashboard();   // no plan
+    for (const json& e : body["plan"]) EXPECT_NE(e["termId"], "2027SP") << e["courseCode"];
+}
+
+TEST(DashboardRegistrationTest, ImportedRegistrationsArePlannedCourses) {
+    json body = dashboardWithPlan(importedPlan());
+    ASSERT_EQ(body["plan"].size(), 39u);
+    for (const string code : { "ART104L", "CS430", "CS438" }) {
+        const json* e = planEntry(body, code);
+        ASSERT_TRUE(e) << code;
+        EXPECT_EQ((*e)["status"], "planned") << code;
+        EXPECT_EQ((*e)["termId"], "2027SP") << code;
+        ASSERT_TRUE(body["courses"].contains(code)) << code;
+    }
+    EXPECT_EQ(body["courses"]["ART104L"]["title"], "Introduction to East Asian Art");   // from the catalog
+    EXPECT_EQ(body["summary"]["creditsInProgress"], 15.0);
+    EXPECT_EQ(body["summary"]["student"]["expectedGrad"], "Spring 2027");
+}
+
+TEST(DashboardRegistrationTest, RemovedRegistrationStaysRemoved) {
+    vector<PlanEntry> plan = importedPlan();
+    plan.erase(plan.begin() + 1);   // the student removed CS430
+    json body = dashboardWithPlan(plan);
+    EXPECT_FALSE(planEntry(body, "CS430"));   // not brought back from the audit
+}
+
+TEST(DashboardRegistrationTest, PlannedCourseNowTakenIsShownOnceFromTheAudit) {
+    // Time passed: Spring 2027 is now. The audit's in-progress CS430 takes over the plan entry.
+    json body = dashboardJson(realApp(), pseudoAudit(), "2027SP", importedPlan());
+    int count = 0;
+    for (const json& e : body["plan"])
+        if (e["courseCode"] == "CS430") { ++count; EXPECT_EQ(e["status"], "in_progress"); }
+    EXPECT_EQ(count, 1);
+}
+
+TEST(DashboardRegistrationTest, RegistrationOutsideTheCatalogIsDescribedFromTheAudit) {
+    AuditData a;   // XYZ101 is not in the catalog
+    a.info.name = "Doe, Jane";
+    a.records = { { "CS110", "2025FA", "A", 4, CourseStatus::COMPLETED, CourseSource::UMB },
+                  { "XYZ101", "2027SP", "", 4, CourseStatus::IN_PROGRESS, CourseSource::UMB } };
+    a.titles["XYZ101"] = "Special Topics";
+    json body = dashboardJson(realApp(), a, "2026FA", { { "e1", "XYZ101", "2027SP" } });
+    ASSERT_TRUE(body["courses"].contains("XYZ101"));
+    EXPECT_EQ(body["courses"]["XYZ101"]["title"], "Special Topics");
+    EXPECT_EQ(body["courses"]["XYZ101"]["credits"], 4.0);
+    const json* e = planEntry(body, "XYZ101");
+    ASSERT_TRUE(e);
+    EXPECT_EQ((*e)["status"], "planned");
 }

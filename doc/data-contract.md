@@ -40,12 +40,12 @@ when one changes, the other changes in the same branch.
 
 ```YAML
 name: UMB Degree Advising data contract
-version: 1.2.0                # semantic versioning, see Change management
+version: 1.3.0                # semantic versioning, see Change management
 status: active                # parts marked "Planned" are agreed but not implemented
 domain: student advising
 product: advisor (C++ backend + web frontend)
 repository: proj6-student-advising-degree-process
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-09
 ```
 
 |Key|Required|Description|
@@ -138,7 +138,9 @@ added to the scraped courses.
 |Declared term|The term the student declared the CS major. Selects the major version. Not printed on the audit; the catalog year is used instead.|
 |Major version|One edition of the CS major's rules. Two exist: declared before Spring 2023, and declared Spring 2023 or later.|
 |Advisor|The backend component (`src/advisor`) that compares a student's courses with the degree rules and reports the status of every requirement.|
-|Plan entry|A course the student intends to take in a future term. Stored in `data/plan.json`, shown in the plan tree with status `planned`, and counted by the Advisor like a planned course. Completed and in-progress courses come from the audit and are never plan entries.|
+|Plan entry|A course the student intends to take in a future term. Stored in `data/plan.json`, shown in the plan tree with status `planned`, and counted by the Advisor like a planned course. Completed courses and the current term's in-progress courses come from the audit and are never plan entries.|
+|Registration|A course the audit marks in progress (`IP`) in a term **after** the current one: the student is enrolled for a coming term. On upload it is copied into the plan as a plan entry, and from then on the plan, not the audit, decides where it is shown.|
+|Planner view of the audit|The audit without its registrations (`auditThrough`, `src/server/plan_store.h`). The dashboard and the plan checks use it, so a registration is never counted twice and a removed one stays removed. The Degree Audit page and `GET /api/me` use the full audit.|
 |Plannable term|Any valid term after the term in session today. The current term is not plannable: its courses come from the audit as in progress.|
 
 ## Catalog files
@@ -379,8 +381,12 @@ in-progress courses come from `data/student.json`. Location: `--plan FILE`, defa
   half-written file.
 * Read at startup. A missing file is an empty plan. A malformed file is reported in the server log
   and the plan starts empty.
-* Deleted with the audit (`DELETE /api/me/audit`). A new audit upload removes the entries it shows
-  as completed with a passing grade or in progress (see `POST /api/me/audit`).
+* Deleted with the audit (`DELETE /api/me/audit`). A new audit upload first removes the entries
+  it shows as completed with a passing grade or in progress in the current term or earlier, then
+  adds its **registrations** (in-progress courses in a later term) as entries. A course already
+  planned in another term moves to its registered term (see `POST /api/me/audit`).
+* Registrations are added **only on upload**. A registration the student removes stays removed
+  until the next upload, which adds it again if the audit still lists it.
 
 #### Example
 
@@ -670,10 +676,18 @@ starts with `%PDF-`, extracts the text with `pdftotext -layout`, parses it, save
 `data/student.json`, and deletes its temporary copy of the PDF. Returns 200 with the same body as
 `GET /api/me`. Errors: 400, 413, 422, 500, 503 (see [Errors](#errors)).
 
-Planned courses the new audit shows as completed with a passing grade, or in progress, are removed
-from `data/plan.json`. Each one adds a line to `warnings`, for example
-`"CS430 was removed from your plan: the audit shows it as taken"`. A failed or withdrawn attempt
-stays planned.
+The plan follows the new audit, in this order:
+
+1. Planned courses the audit shows as completed with a passing grade, or in progress in the current
+   term or earlier, are removed from `data/plan.json`. A failed or withdrawn attempt stays planned.
+2. Courses the audit shows registered for a later term are added to the plan, or moved to their
+   registered term when already planned elsewhere.
+
+Each change adds a line to `warnings`, for example
+`"CS430 was removed from your plan: the audit shows it as taken"` or
+`"CS430 is in your plan for Spring 2027: the audit shows you registered for it"`. The audit's own
+totals (`totals`, the Degree Audit page) still count every in-progress course, registrations
+included.
 
 #### GET /api/me
 Returns 404 until an audit is uploaded.
@@ -712,7 +726,7 @@ item are shown. Group and summary totals represent the full report. The review c
 { "summary": {
     "student": { "name": "Nadia R Baptiste", "firstName": "Nadia", "initials": "NB",
                  "program": "Computer Science, B.S.", "standing": "Senior", "expectedGrad": "Spring 2027" },
-    "creditsEarned": 103, "creditsInProgress": 24, "creditsRequired": 120,
+    "creditsEarned": 103, "creditsInProgress": 15, "creditsRequired": 120,
     "gpa": 3.6845, "requirementsLeft": 11, "inProgressCount": 9, "needsReviewCount": 0 },
   "terms":   [ { "id": "2026FA", "label": "Fall 2026", "year": 5, "academicYear": "2026–27", "isCurrent": true } ],
   "plan":    [ { "id": "r:CS110:2023FA", "courseCode": "CS110", "termId": "2023FA",
@@ -736,13 +750,13 @@ item are shown. Group and summary totals represent the full report. The review c
 | --- | --- | --- |
 |summary.student|object|Display name (`First Middle Last`), first name, initials, program, standing, expected graduation.|
 |summary.student.expectedGrad|string|Term label. The term of the last course from the audit, moved later by the fall and spring terms the remaining credits need at 15 credits per term (planned credits count as taken), and never earlier than the last planned term.|
-|summary.creditsEarned / creditsInProgress / creditsRequired|number|For the credits card.|
+|summary.creditsEarned / creditsInProgress / creditsRequired|number|For the credits card. `creditsInProgress` counts the in-progress courses of the current term only: registrations for a later term are plan entries and count as planned. It can therefore be lower than `totals.creditsInProgress` of `GET /api/me` (15 and 24 for the test audit).|
 |summary.gpa|number or null|UMB GPA.|
 |summary.requirementsLeft|integer|Items whose status is not `done`, including in-progress, planned and unresolved review items. Displayed as Not completed; not the count of the Remaining tab.|
 |summary.inProgressCount|integer|Items with status `in_progress`, regardless of review metadata.|
 |summary.needsReviewCount|integer|Items with one or more review reasons, counted once per item.|
 |terms|array of Term|Every fall and spring from the first course's term to the latest of expected graduation, today and the last planned term, then one spare fall or spring term to move courses into; plus summer and winter terms that hold a course from the audit or the plan.|
-|plan|array of PlanEntry|Courses from the audit in their terms (failed and withdrawn courses left out), then the planned courses from `data/plan.json` by term and code, with status `planned`. The Advisor counts the planned courses, so requirement items they fill show `planned`.|
+|plan|array of PlanEntry|Courses from the planner view of the audit in their terms (failed and withdrawn courses and registrations left out), then the planned courses from `data/plan.json` by term and code, with status `planned`. A planned course the audit now shows as taken (its term became the current one) is left out, so no course is shown twice. The Advisor counts the planned courses, so requirement items they fill show `planned`. A planned course outside the catalog is described from the audit in `courses`.|
 |courses|object|Every real course referenced by `plan` or `requirements`, by code. Courses outside the catalog are described from the audit.|
 |requirements|array of RequirementGroup|In order: `cs`, `math_science`, `gen_ed`, `elective`.|
 |version|object|Major version applied.|
@@ -769,7 +783,7 @@ Checks, in order; the first that fails is returned:
 |`termId` is a valid term id.|400 `invalid term "..."`|
 |The course is in the catalog.|404 `unknown course CS999`|
 |The term is after the current term.|409 `only terms after Fall 2026 can be planned`|
-|The course is not completed with a passing grade, nor in progress. A failed or withdrawn attempt does not count.|409 `CS110 was completed in Fall 2025` / `CS220 is in progress in Fall 2026`|
+|The course is not completed with a passing grade, nor in progress in the current term or earlier. A failed or withdrawn attempt does not count; a registration for a later term is a plan entry and is checked as one.|409 `CS110 was completed in Fall 2025` / `CS220 is in progress in Fall 2026`|
 |The course is not already planned.|409 `CS436 is already planned in Fall 2027`|
 |Every prerequisite is done, in progress or planned in an **earlier** term; every co-requisite by the **same** term.|409 `unmet prerequisites` with `unmetPrereqs`|
 
@@ -828,6 +842,7 @@ endpoints) and nothing is written:
 |Q18|Uniqueness|plan entries|One entry per course; none for a course completed with a passing grade or in progress.|`checkPlacement`, `PlanStore::dropTaken`|
 |Q19|Validity|plan entries|A planned course is in the catalog and in a term after the current one.|`checkPlacement`|
 |Q20|Consistency|plan entries|When saved, prerequisites are in an earlier term and co-requisites by the same term. Later changes (a removal, a new audit) can break this; the break is reported in `unmetPrereqs`, not refused.|`checkPlacement`, `unmetPrereqs`|
+|Q21|Uniqueness|dashboard `plan`|A course appears once: registrations come from the plan only, and a planned course the audit shows as taken comes from the audit only.|`auditThrough`, `dashboardJson`|
 
 ## Service levels
 
@@ -837,7 +852,7 @@ endpoints) and nothing is written:
 |Student data freshness|As of the uploaded audit. Replaced on the next upload.|
 |Retention: uploaded PDF|Not retained. Deleted right after text extraction.|
 |Retention: `data/student.json`|Until the student removes it (`DELETE /api/me/audit`) or uploads a new audit.|
-|Retention: `data/plan.json`|Until the student removes the audit. A new upload keeps it, minus the courses it shows as taken.|
+|Retention: `data/plan.json`|Until the student removes the audit. A new upload keeps it, minus the courses it shows as taken, plus its registrations.|
 |Availability|Local development only: the server listens on `127.0.0.1` and has no uptime commitment.|
 |Upload limit|5 MB per PDF.|
 |Dependencies|`pdftotext` (Poppler) on the server machine for uploads; without it uploads return 503 and everything else works.|
@@ -871,7 +886,8 @@ endpoints) and nothing is written:
 |Placeholder slots (`CS4XX`, `FREE`, areas) cannot be planned.|Only catalog courses can be added; `isPlaceholder` is always `false`.|
 |No credit limit per term.|A term can be overloaded without a warning.|
 |Plan checks and the save are two steps.|Two requests at the very same moment could both pass the duplicate check. Acceptable for one local user.|
-|Planned terms that become the current term stay planned.|The audit is the source for the current term; a stale planned entry shows until the next upload or a manual removal.|
+|A removed registration comes back on the next upload.|The plan cannot tell a registration the student dropped in the planner from one never imported; the audit is the source, so a re-upload adds it again.|
+|A planned term that becomes the current term without a new upload keeps its plan entries.|They are hidden when the audit shows the course taken; otherwise they stay planned until the student moves or removes them.|
 
 ## Change management
 1. A change to a key, a type, a rule or an endpoint updates this document and the code on both

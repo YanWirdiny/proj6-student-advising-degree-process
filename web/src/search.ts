@@ -1,10 +1,13 @@
-// Navbar course search (DESIGN_HANDOFF.md section 4).
-// Typing opens a results dropdown with a scrim over the page; Esc, the close button or a click
-// on the scrim closes it; Cmd+K / Ctrl+K focuses the box from anywhere.
+// Navbar course search (DESIGN_HANDOFF.md section 4): the box, the results dropdown and its
+// filters. Typing opens the dropdown with a scrim over the page; Esc, the close button or a click
+// on the scrim closes it; Cmd+K / Ctrl+K focuses the box from anywhere. Each result row, with its
+// "+ Add", is built by search-row.ts.
 
 import { api, ApiRequestError } from "./api";
-import { displayCode } from "./format";
-import type { Course, SearchQuery, SearchResponse } from "./types";
+import { el } from "./dom";
+import { planState } from "./plan-state";
+import { resultRow } from "./search-row";
+import type { SearchQuery, SearchResponse } from "./types";
 
 type Filter = "all" | "cs" | "math" | "gen_ed";
 
@@ -26,25 +29,6 @@ function filterQuery(q: string, filter: Filter): SearchQuery {
     case "gen_ed": return { q, group: "gen_ed", limit: LIMIT };
     default:       return { q, limit: LIMIT };
   }
-}
-
-// Small DOM helper: element with class and text (textContent, never innerHTML, for server data).
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
-
-function kindLabel(course: Course): string {
-  if (course.kind === "CS") return "CS";
-  if (course.kind === "GEN_ED") return "Gen Ed";
-  return course.area ? `Distribution · ${course.area}` : "Distribution";
-}
-
-function metaLine(course: Course): string {
-  const credits = course.credits === null ? "— cr" : `${course.credits} cr`;
-  return [course.title || "Title not available", credits, kindLabel(course)].join(" · ");
 }
 
 export function mountSearch(container: HTMLElement): void {
@@ -71,7 +55,7 @@ export function mountSearch(container: HTMLElement): void {
   const header = el("div", "search-panel-header");
   const titles = el("div");
   const heading = el("h2", "search-panel-title");
-  const subtitle = el("p", "search-panel-subtitle", "Adding to your plan arrives with the planner");
+  const subtitle = el("p", "search-panel-subtitle", "+ Add puts a course in a future term of your plan");
   titles.append(heading, subtitle);
   const closeBtn = el("button", "search-close", "✕");
   closeBtn.type = "button";
@@ -106,6 +90,9 @@ export function mountSearch(container: HTMLElement): void {
   // ---- behaviour ----
   let timer: number | undefined;
   let inFlight: AbortController | undefined;
+  let rowUpdates: (() => void)[] = [];   // one per visible row, rerun when the plan changes
+
+  planState.subscribe(() => rowUpdates.forEach((update) => update()));
 
   function open(): void {
     panel.hidden = false;
@@ -142,15 +129,10 @@ export function mountSearch(container: HTMLElement): void {
       list.append(el("li", "search-empty", `No courses match "${q}".`));
       return;
     }
+    rowUpdates = [];
     for (const { course } of data.results) {
-      const row = el("li", "search-row");
-      const text = el("div", "search-row-text");
-      text.append(el("span", "search-row-code", displayCode(course.code)), el("span", "search-row-meta", metaLine(course)));
-      const add = el("button", "search-add", "+ Add");
-      add.type = "button";
-      add.disabled = true;
-      add.title = "Adding to your plan arrives with the planner";
-      row.append(text, add);
+      const { row, update } = resultRow(course);
+      rowUpdates.push(update);
       list.append(row);
     }
   }
@@ -170,7 +152,11 @@ export function mountSearch(container: HTMLElement): void {
     inFlight = controller;
     panel.classList.add("is-loading");
     try {
-      const data = await api.searchCourses(filterQuery(q, filter), controller.signal);
+      // The plan decides each row's button; it is usually loaded already (cached in plan-state).
+      const [data] = await Promise.all([
+        api.searchCourses(filterQuery(q, filter), controller.signal),
+        planState.load().catch(() => undefined),   // unreachable: rows say so, results still show
+      ]);
       if (controller.signal.aborted) return;
       render(q, data);
     } catch (err) {

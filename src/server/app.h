@@ -10,6 +10,13 @@
 using namespace std;
 using json = nlohmann::json;
 
+// The advisor server's public interface: the data it loads at startup, the JSON bodies of the API
+// (doc/data-contract.md), and the functions that attach the routes. Where things live:
+//   app.cpp             loading and JSON bodies
+//   routes_catalog.cpp  registerRoutes: health, search, one course, JSON errors
+//   routes_student.cpp  registerStudentRoutes: the audit, /api/me, the dashboard
+//   routes_plan.cpp     the plan entries (attached by registerStudentRoutes)
+
 // Everything the server loads once at startup. Read-only while serving.
 struct AppData {
     Courses                  catalog;
@@ -51,7 +58,8 @@ string parseSearchParams(const httplib::Request& req, SearchParams& out);
 // { "total": N, "results": [ { "course": Course, "satisfies": null }, ... ] }
 json searchJson(const AppData& app, const SearchParams& params);
 
-// Attaches every /api route to `server`. `app` must outlive the server.
+// Attaches the catalog routes (GET /api/health, /api/courses, /api/courses/:code) and turns any
+// /api error without a body into the contract's JSON error. `app` must outlive the server.
 void registerRoutes(httplib::Server& server, const AppData& app);
 
 // ---- the current student (degree-audit upload) ----

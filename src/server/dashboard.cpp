@@ -52,18 +52,45 @@ static json courseFromAudit(const AuditData& audit, const CourseRecord& r) {
     return courseJson(c);
 }
 
-json dashboardJson(const AppData& app, const AuditData& audit, const string& currentTerm,
-                   const vector<PlanEntry>& planned) {
-    vector<string> warnings;
-    Student student = buildStudent(audit, warnings);
-    vector<PlannedCourse> plannedCourses;
-    for (const PlanEntry& e : planned) plannedCourses.push_back({ e.courseCode, e.termId });
-    AuditReport report = auditStudent(student, app.catalog, app.majorRules, app.distributionRules,
-                                      plannedCourses, audit.slotStatus);
-    for (const string& w : report.warnings) warnings.push_back(w);
+// The audit record of `code`, for describing a planned course outside the catalog (a registration
+// copied from the audit, e.g. ART104L). nullptr when the audit does not have it.
+static const CourseRecord* recordOf(const AuditData& audit, const string& code) {
+    for (const CourseRecord& r : audit.records)
+        if (r.code == code) return &r;
+    return nullptr;
+}
 
-    // ---- requirements, and which group each real course counted in ----
-    map<string, string> groupOf;
+static bool byTermThenCode(const string& termA, const string& codeA, const string& termB, const string& codeB) {
+    return termOrder(termA) != termOrder(termB) ? termOrder(termA) < termOrder(termB) : codeA < codeB;
+}
+
+// ---- the plan and the Advisor ----
+
+// A planned course the audit now shows as taken (its term became the current one, or a new audit
+// has it) is shown from the audit only.
+static vector<PlanEntry> plannedNotTaken(const vector<PlanEntry>& planEntries, const AuditData& audit) {
+    vector<PlanEntry> planned;
+    for (const PlanEntry& e : planEntries)
+        if (!takenRecord(e.courseCode, audit)) planned.push_back(e);
+    return planned;
+}
+
+// The plan as the Advisor counts it. A course outside the catalog takes its credits from the audit.
+static vector<PlannedCourse> plannedForAdvisor(const AppData& app, const AuditData& fullAudit,
+                                               const vector<PlanEntry>& planned) {
+    vector<PlannedCourse> out;
+    for (const PlanEntry& e : planned) {
+        const CourseRecord* r = app.catalog.find(e.courseCode) ? nullptr : recordOf(fullAudit, e.courseCode);
+        out.push_back({ e.courseCode, e.termId, r ? r->credits : 0 });
+    }
+    return out;
+}
+
+// ---- requirements ----
+
+// The four requirement groups with each item's status. Fills `groupOf`: the group each real
+// course counted in, which decides its band in the plan tree.
+static json requirementsJson(const AuditReport& report, const AuditData& audit, map<string, string>& groupOf) {
     json requirements = json::array();
     for (const RequirementGroupStatus& g : report.groups) {
         json items = json::array();
@@ -84,109 +111,170 @@ json dashboardJson(const AppData& app, const AuditData& audit, const string& cur
         requirements.push_back({ { "id", g.id }, { "name", g.name }, { "done", g.done() },
                                  { "total", g.total() }, { "items", items } });
     }
+    return requirements;
+}
 
-    // ---- the student's courses, placed in their terms ----
+// ---- the plan tree: entries, the courses they reference, the terms that hold one ----
+
+struct TreeParts {
+    json        plan    = json::array();
+    json        courses = json::object();
+    set<string> usedTerms;     // terms holding a course (summer and winter get a column only then)
+    string      firstTerm;     // earliest audit course, "" without one
+    string      lastTerm;      // latest audit course
+    string      lastPlanned;   // latest planned term, "" when nothing is planned
+};
+
+// The group a course shows in: where the Advisor counted it, else from the course alone.
+static string groupFor(const map<string, string>& groupOf, const Course* course, const string& code) {
+    auto g = groupOf.find(code);
+    return g != groupOf.end() ? g->second : course ? catalogGroup(*course) : "elective";
+}
+
+// Courses from the audit (the planner view) in term order. Failed and withdrawn ones are not on the
+// tree, but their terms still count for the first and last term.
+static void addAuditCourses(const AppData& app, const AuditData& audit, const map<string, string>& groupOf,
+                            TreeParts& tree) {
     vector<CourseRecord> records = audit.records;
     sort(records.begin(), records.end(), [](const CourseRecord& a, const CourseRecord& b) {
-        return termOrder(a.term) != termOrder(b.term) ? termOrder(a.term) < termOrder(b.term) : a.code < b.code;
+        return byTermThenCode(a.term, a.code, b.term, b.code);
     });
-    json plan = json::array();
-    json courses = json::object();
-    set<string> usedTerms;
+    if (!records.empty()) {
+        tree.firstTerm = records.front().term;
+        tree.lastTerm  = records.back().term;
+    }
     for (const CourseRecord& r : records) {
-        if (r.status == CourseStatus::COMPLETED && !earnsCredit(r.grade)) continue;   // F, W: not on the tree
+        if (r.status == CourseStatus::COMPLETED && !earnsCredit(r.grade)) continue;   // F, W
         const Course* course = app.catalog.find(r.code);
-        auto g = groupOf.find(r.code);
-        plan.push_back({
+        tree.plan.push_back({
             { "id", "r:" + r.code + ":" + r.term }, { "courseCode", r.code }, { "termId", r.term },
             { "status", r.status == CourseStatus::COMPLETED ? "done" : "in_progress" },
             { "isPlaceholder", false },
-            { "group", g != groupOf.end() ? g->second : course ? catalogGroup(*course) : "elective" },
+            { "group", groupFor(groupOf, course, r.code) },
             { "unmetPrereqs", json::array() },
         });
-        courses[r.code] = course ? courseJson(*course) : courseFromAudit(audit, r);
-        usedTerms.insert(r.term);
+        tree.courses[r.code] = course ? courseJson(*course) : courseFromAudit(audit, r);
+        tree.usedTerms.insert(r.term);
     }
-    // Planned courses after the audit's, by term then code.
-    vector<PlanEntry> plannedSorted = planned;
-    sort(plannedSorted.begin(), plannedSorted.end(), [](const PlanEntry& a, const PlanEntry& b) {
-        return termOrder(a.termId) != termOrder(b.termId) ? termOrder(a.termId) < termOrder(b.termId)
-                                                          : a.courseCode < b.courseCode;
+}
+
+// Planned courses after the audit's, by term then code, each with what it now misses.
+static void addPlannedCourses(const AppData& app, const AuditData& audit, const AuditData& fullAudit,
+                              const vector<PlanEntry>& planned, const map<string, string>& groupOf,
+                              TreeParts& tree) {
+    vector<PlanEntry> sorted = planned;
+    sort(sorted.begin(), sorted.end(), [](const PlanEntry& a, const PlanEntry& b) {
+        return byTermThenCode(a.termId, a.courseCode, b.termId, b.courseCode);
     });
-    string lastPlanned;
-    for (const PlanEntry& e : plannedSorted) {
+    for (const PlanEntry& e : sorted) {
         const Course* course = app.catalog.find(e.courseCode);
-        auto g = groupOf.find(e.courseCode);
-        plan.push_back({
+        tree.plan.push_back({
             { "id", e.id }, { "courseCode", e.courseCode }, { "termId", e.termId },
             { "status", "planned" }, { "isPlaceholder", e.isPlaceholder },
-            { "group", g != groupOf.end() ? g->second : course ? catalogGroup(*course) : "elective" },
+            { "group", groupFor(groupOf, course, e.courseCode) },
             { "unmetPrereqs", unmetPrereqs(app.catalog, audit, planned, e) },
         });
-        if (course) courses[e.courseCode] = courseJson(*course);
-        usedTerms.insert(e.termId);
-        lastPlanned = e.termId;
+        if (course) tree.courses[e.courseCode] = courseJson(*course);
+        else if (const CourseRecord* r = recordOf(fullAudit, e.courseCode))
+            tree.courses[e.courseCode] = courseFromAudit(fullAudit, *r);
+        tree.usedTerms.insert(e.termId);
+        tree.lastPlanned = e.termId;
     }
-    for (const RequirementGroupStatus& g : report.groups)          // remaining requirement courses too
+}
+
+// Remaining requirement courses too, so the page can describe them.
+static void addRequirementCourses(const AppData& app, const AuditReport& report, json& courses) {
+    for (const RequirementGroupStatus& g : report.groups)
         for (const RequirementItemStatus& i : g.items)
             if (!i.isPlaceholder && !courses.contains(i.code))
                 if (const Course* c = app.catalog.find(i.code)) courses[i.code] = courseJson(*c);
+}
 
-    // ---- summary ----
-    const AuditSummary& sum = report.summary;
+// ---- summary and terms ----
+
+// The estimate from the remaining credits, but never before the last planned term.
+static string graduationTerm(const AuditData& audit, const AuditSummary& sum, const string& lastPlanned) {
     double stillNeeded = sum.creditsRequired - sum.creditsEarned - sum.creditsInProgress - sum.creditsPlanned;
     string graduation = expectedGraduation(audit, stillNeeded);
-    if (termOrder(lastPlanned) > termOrder(graduation)) graduation = lastPlanned;   // the plan runs later
+    return termOrder(lastPlanned) > termOrder(graduation) ? lastPlanned : graduation;
+}
+
+static json summaryJson(const AppData& app, const AuditData& audit, const Student& student,
+                        const AuditSummary& sum, const string& graduation) {
     DisplayName name = displayName(audit.info.name);
     static const char* kStanding[] = { "Freshman", "Sophomore", "Junior", "Senior" };
-    json summary = {
-    { "student", {
-        { "name", name.full },
-        { "firstName", name.first },
-        { "initials", name.initials },
-        { "program", app.majorRules.program.empty() ? audit.info.major : app.majorRules.program },
-        { "standing", kStanding[static_cast<int>(student.standing())] },
-        { "expectedGrad", termLabel(graduation) }
-    } },
-    { "creditsEarned", sum.creditsEarned },
-    { "creditsInProgress", sum.creditsInProgress },
-    { "creditsRequired", sum.creditsRequired },
-    { "gpa", sum.gpa < 0 ? json(nullptr) : json(sum.gpa) },
-    { "requirementsLeft", sum.requirementsLeft },
-    { "inProgressCount", sum.inProgressCount },
-    { "needsReviewCount", sum.needsReviewCount },
-};
+    return {
+        { "student", {
+            { "name", name.full },
+            { "firstName", name.first },
+            { "initials", name.initials },
+            { "program", app.majorRules.program.empty() ? audit.info.major : app.majorRules.program },
+            { "standing", kStanding[static_cast<int>(student.standing())] },
+            { "expectedGrad", termLabel(graduation) },
+        } },
+        { "creditsEarned", sum.creditsEarned },
+        { "creditsInProgress", sum.creditsInProgress },
+        { "creditsRequired", sum.creditsRequired },
+        { "gpa", sum.gpa < 0 ? json(nullptr) : json(sum.gpa) },
+        { "requirementsLeft", sum.requirementsLeft },
+        { "inProgressCount", sum.inProgressCount },
+        { "needsReviewCount", sum.needsReviewCount },
+    };
+}
 
-    // ---- terms: every fall and spring from the first course to graduation (and now, and the last
-    //      planned term), then one spare term to move courses into; plus any summer or winter
-    //      term that holds a course ----
+// Every fall and spring from the first course to the latest of (last course, graduation, now, last
+// planned term), then one spare term to move courses into; plus any summer or winter term that
+// holds a course. Empty without audit courses.
+static json termsJson(const TreeParts& tree, const string& graduation, const string& currentTerm) {
     json terms = json::array();
-    if (!records.empty()) {
-        string first = records.front().term;
-        string last = records.back().term;
-        for (const string& t : { graduation, currentTerm, lastPlanned })
-            if (termOrder(t) > termOrder(last)) last = t;
-        last = nextRegularTerm(last);
-        static const char* kSeasons[] = { "WI", "SP", "SU", "FA" };   // termOrder = year * 4 + season
-        int firstYear = academicYearOf(first);
-        for (int order = termOrder(first); order <= termOrder(last); ++order) {
-            string id = to_string(order / 4) + kSeasons[order % 4];
-            bool regular = id.substr(4) == "FA" || id.substr(4) == "SP";
-            if (!regular && !usedTerms.count(id)) continue;
-            int ay = academicYearOf(id);
-            terms.push_back({
-                { "id", id }, { "label", termLabel(id) }, { "year", ay - firstYear + 1 },
-                { "academicYear", to_string(ay) + "–" + to_string(ay + 1).substr(2) },   // "2026–27"
-                { "isCurrent", id == currentTerm },
-            });
-        }
+    if (tree.firstTerm.empty()) return terms;
+    string last = tree.lastTerm;
+    for (const string& t : { graduation, currentTerm, tree.lastPlanned })
+        if (termOrder(t) > termOrder(last)) last = t;
+    last = nextRegularTerm(last);
+    static const char* kSeasons[] = { "WI", "SP", "SU", "FA" };   // termOrder = year * 4 + season
+    int firstYear = academicYearOf(tree.firstTerm);
+    for (int order = termOrder(tree.firstTerm); order <= termOrder(last); ++order) {
+        string id = to_string(order / 4) + kSeasons[order % 4];
+        bool regular = id.substr(4) == "FA" || id.substr(4) == "SP";
+        if (!regular && !tree.usedTerms.count(id)) continue;
+        int ay = academicYearOf(id);
+        terms.push_back({
+            { "id", id }, { "label", termLabel(id) }, { "year", ay - firstYear + 1 },
+            { "academicYear", to_string(ay) + "–" + to_string(ay + 1).substr(2) },   // "2026–27"
+            { "isCurrent", id == currentTerm },
+        });
     }
+    return terms;
+}
+
+// ---- the dashboard ----
+
+json dashboardJson(const AppData& app, const AuditData& fullAudit, const string& currentTerm,
+                   const vector<PlanEntry>& planEntries) {
+    // Future registrations live in the plan (copied there on upload), not in the audit view.
+    const AuditData audit = auditThrough(fullAudit, currentTerm);
+    const vector<PlanEntry> planned = plannedNotTaken(planEntries, audit);
+
+    vector<string> warnings;
+    Student student = buildStudent(audit, warnings);
+    AuditReport report = auditStudent(student, app.catalog, app.majorRules, app.distributionRules,
+                                      plannedForAdvisor(app, fullAudit, planned), audit.slotStatus);
+    for (const string& w : report.warnings) warnings.push_back(w);
+
+    map<string, string> groupOf;
+    json requirements = requirementsJson(report, audit, groupOf);
+    TreeParts tree;
+    addAuditCourses(app, audit, groupOf, tree);
+    addPlannedCourses(app, audit, fullAudit, planned, groupOf, tree);
+    addRequirementCourses(app, report, tree.courses);
+    string graduation = graduationTerm(audit, report.summary, tree.lastPlanned);
 
     return {
-        { "summary", summary },
-        { "terms", terms },
-        { "plan", plan },
-        { "courses", courses },
+        { "summary", summaryJson(app, audit, student, report.summary, graduation) },
+        { "terms", termsJson(tree, graduation, currentTerm) },
+        { "plan", tree.plan },
+        { "courses", tree.courses },
         { "requirements", requirements },
         { "version", { { "id", report.versionId }, { "label", report.versionLabel } } },
         { "warnings", warnings },

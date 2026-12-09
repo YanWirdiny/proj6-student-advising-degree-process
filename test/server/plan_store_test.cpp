@@ -1,167 +1,10 @@
 #include <gtest/gtest.h>
 #include <cstdio>
 #include <fstream>
-#include "app.h"
+#include "plan_fixtures.h"
 #include "plan_store.h"
 
 using namespace std;
-using P = PlacementProblem;
-
-static const Courses& catalog() {
-    static const AppData app = loadAppData(CATALOG_DIR);
-    return app.catalog;
-}
-
-// A student in Fall 2026 (the current term):
-//   CS110 A and MATH140 B in Fall 2025, CS240 A and CS210 F (failed) in Spring 2026, CS220 in progress.
-// Catalog chains used below: CS110 -> CS210 -> CS310 (CS310 also needs CS220, CS240),
-// CS220 -> CS420, and the co-requisites CS341 <-> CS341L.
-static AuditData student() {
-    AuditData a;
-    a.records = {
-        { "CS110",   "2025FA", "A", 4, CourseStatus::COMPLETED,   CourseSource::UMB },
-        { "MATH140", "2025FA", "B", 4, CourseStatus::COMPLETED,   CourseSource::UMB },
-        { "CS240",   "2026SP", "A", 3, CourseStatus::COMPLETED,   CourseSource::UMB },
-        { "CS210",   "2026SP", "F", 3, CourseStatus::COMPLETED,   CourseSource::UMB },
-        { "CS220",   "2026FA", "",  3, CourseStatus::IN_PROGRESS, CourseSource::UMB },
-    };
-    return a;
-}
-
-static const string kNow = "2026FA";
-
-static Placement check(const vector<PlanEntry>& plan, const string& code, const string& term,
-                       const string& movingId = "") {
-    return checkPlacement(catalog(), student(), plan, code, term, kNow, movingId);
-}
-
-// ---- adding ----
-
-TEST(CheckPlacementTest, AcceptsACourseWhosePrerequisitesAreDone) {
-    Placement p = check({}, "MATH141", "2027SP");   // needs MATH140, done in 2025FA
-    EXPECT_TRUE(p.ok()) << p.message;
-    EXPECT_TRUE(p.message.empty());
-    EXPECT_TRUE(p.courses.empty());
-}
-
-TEST(CheckPlacementTest, FailedAttemptCanBePlannedAgain) {
-    EXPECT_TRUE(check({}, "CS210", "2027SP").ok());   // F in 2026SP; CS110 done
-}
-
-TEST(CheckPlacementTest, AcceptsAnyWayOfWritingTheCode) {
-    EXPECT_TRUE(check({}, "math 141", "2027SP").ok());
-}
-
-TEST(CheckPlacementTest, InvalidTerm) {
-    EXPECT_EQ(check({}, "MATH141", "2027XX").problem, P::INVALID_TERM);
-    EXPECT_EQ(check({}, "MATH141", "").problem, P::INVALID_TERM);
-}
-
-TEST(CheckPlacementTest, UnknownCourse) {
-    Placement p = check({}, "CS999", "2027SP");
-    EXPECT_EQ(p.problem, P::UNKNOWN_COURSE);
-    EXPECT_EQ(p.message, "unknown course CS999");
-}
-
-TEST(CheckPlacementTest, OnlyTermsAfterTheCurrentOne) {
-    EXPECT_EQ(check({}, "MATH141", "2026FA").problem, P::PAST_TERM);   // the current term
-    EXPECT_EQ(check({}, "MATH141", "2026SP").problem, P::PAST_TERM);
-    EXPECT_TRUE(check({}, "MATH141", "2027WI").ok());                  // next term, even a winter session
-}
-
-TEST(CheckPlacementTest, AlreadyCompletedOrInProgress) {
-    Placement done = check({}, "CS110", "2027SP");
-    EXPECT_EQ(done.problem, P::ALREADY_TAKEN);
-    EXPECT_EQ(done.message, "CS110 was completed in Fall 2025");
-    Placement current = check({}, "CS220", "2027SP");
-    EXPECT_EQ(current.problem, P::ALREADY_TAKEN);
-    EXPECT_EQ(current.message, "CS220 is in progress in Fall 2026");
-}
-
-TEST(CheckPlacementTest, AlreadyPlanned) {
-    vector<PlanEntry> plan = { { "e1", "MATH141", "2027SP" } };
-    Placement p = check(plan, "MATH141", "2027FA");
-    EXPECT_EQ(p.problem, P::ALREADY_PLANNED);
-    EXPECT_EQ(p.message, "MATH141 is already planned in Spring 2027");
-}
-
-TEST(CheckPlacementTest, InProgressPrerequisiteCountsForLaterTerms) {
-    EXPECT_TRUE(check({}, "CS420", "2027SP").ok());   // needs CS220, in progress now
-}
-
-TEST(CheckPlacementTest, NamesTheMissingPrerequisites) {
-    Placement p = check({}, "CS310", "2027SP");   // CS210 was failed; CS220 in progress and CS240 done are fine
-    EXPECT_EQ(p.problem, P::UNMET_PREREQS);
-    EXPECT_EQ(p.message, "unmet prerequisites");
-    EXPECT_EQ(p.courses, vector<string>({ "CS210" }));
-}
-
-TEST(CheckPlacementTest, PlannedPrerequisiteMustBeInAnEarlierTerm) {
-    vector<PlanEntry> sameTerm = { { "e1", "CS210", "2027SP" } };
-    EXPECT_EQ(check(sameTerm, "CS310", "2027SP").courses, vector<string>({ "CS210" }));
-    vector<PlanEntry> earlier = { { "e1", "CS210", "2027SP" } };
-    EXPECT_TRUE(check(earlier, "CS310", "2027FA").ok());
-}
-
-TEST(CheckPlacementTest, CorequisiteInTheSameTermIsEnough) {
-    Placement alone = check({}, "CS341", "2027SP");
-    EXPECT_EQ(alone.problem, P::UNMET_PREREQS);
-    EXPECT_EQ(alone.courses, vector<string>({ "CS341L" }));
-    vector<PlanEntry> plan = { { "e1", "CS341L", "2027SP" } };
-    EXPECT_TRUE(check(plan, "CS341", "2027SP").ok());
-}
-
-// ---- moving ----
-
-TEST(CheckPlacementTest, MovingIgnoresTheEntryItself) {
-    vector<PlanEntry> plan = { { "e1", "MATH141", "2027SP" } };
-    EXPECT_TRUE(check(plan, "MATH141", "2027FA", "e1").ok());   // not "already planned"
-}
-
-TEST(CheckPlacementTest, MovingAfterACourseThatNeedsItIsRefused) {
-    vector<PlanEntry> plan = { { "e1", "CS210", "2027SP" }, { "e2", "CS310", "2027FA" } };
-    Placement p = check(plan, "CS210", "2027FA", "e1");   // same term as CS310: too late
-    EXPECT_EQ(p.problem, P::BREAKS_LATER);
-    EXPECT_EQ(p.message, "planned courses need CS210 earlier");
-    EXPECT_EQ(p.courses, vector<string>({ "CS310" }));
-}
-
-TEST(CheckPlacementTest, MovingBeforeItsOwnPrerequisiteIsRefused) {
-    vector<PlanEntry> plan = { { "e1", "CS210", "2027SP" }, { "e2", "CS310", "2027FA" } };
-    Placement p = check(plan, "CS310", "2027SP", "e2");
-    EXPECT_EQ(p.problem, P::UNMET_PREREQS);
-    EXPECT_EQ(p.courses, vector<string>({ "CS210" }));
-}
-
-TEST(CheckPlacementTest, MovingAwayFromACorequisitePartnerIsRefused) {
-    vector<PlanEntry> plan = { { "e1", "CS341", "2027SP" }, { "e2", "CS341L", "2027SP" } };
-    Placement p = check(plan, "CS341", "2027FA", "e1");   // CS341L would come before its co-requisite
-    EXPECT_EQ(p.problem, P::BREAKS_LATER);
-    EXPECT_EQ(p.courses, vector<string>({ "CS341L" }));
-}
-
-// ---- after a removal: allowed, but the later course reports what it now misses ----
-
-TEST(UnmetPrereqsTest, EmptyWhileThePlanIsInOrder) {
-    vector<PlanEntry> plan = { { "e1", "CS210", "2027SP" }, { "e2", "CS310", "2027FA" } };
-    EXPECT_TRUE(unmetPrereqs(catalog(), student(), plan, plan[1]).empty());
-    EXPECT_TRUE(unmetPrereqs(catalog(), student(), plan, plan[0]).empty());
-}
-
-TEST(UnmetPrereqsTest, NamesThePrerequisiteThatWasRemoved) {
-    vector<PlanEntry> plan = { { "e2", "CS310", "2027FA" } };   // CS210 (e1) was just removed
-    EXPECT_EQ(unmetPrereqs(catalog(), student(), plan, plan[0]), vector<string>({ "CS210" }));
-}
-
-TEST(UnmetPrereqsTest, NamesARemovedCorequisite) {
-    vector<PlanEntry> plan = { { "e1", "CS341", "2027SP" } };   // CS341L was removed
-    EXPECT_EQ(unmetPrereqs(catalog(), student(), plan, plan[0]), vector<string>({ "CS341L" }));
-}
-
-TEST(UnmetPrereqsTest, UnknownCourseReportsNothing) {
-    vector<PlanEntry> plan = { { "e1", "CS999", "2027SP" } };
-    EXPECT_TRUE(unmetPrereqs(catalog(), student(), plan, plan[0]).empty());
-}
 
 // ---- storage ----
 
@@ -268,4 +111,33 @@ TEST(PlanJsonTest, MatchesContract) {
     ASSERT_EQ(back.size(), 1u);
     EXPECT_EQ(back[0].id, "e1");
     EXPECT_EQ(back[0].termId, "2027FA");
+}
+
+// ---- registrations for a later term ----
+
+TEST_F(PlanStoreTest, ImportRegisteredAddsLaterTermsOnly) {
+    PlanStore store(path_);
+    vector<PlanEntry> added;
+    string error;
+    ASSERT_TRUE(store.importRegistered(registered(), kNow, added, error)) << error;
+    ASSERT_EQ(added.size(), 2u);   // not CS220 (now), not the completed courses
+    EXPECT_EQ(added[0].courseCode, "CS310");
+    EXPECT_EQ(added[1].courseCode, "ART104L");
+    EXPECT_EQ(added[1].termId, "2027SP");
+
+    added.clear();   // importing the same audit again changes nothing
+    ASSERT_TRUE(store.importRegistered(registered(), kNow, added, error));
+    EXPECT_TRUE(added.empty());
+    EXPECT_EQ(store.entries().size(), 2u);
+}
+
+TEST_F(PlanStoreTest, ImportRegisteredMovesAPlannedCourseToItsRegisteredTerm) {
+    PlanStore store(path_);
+    PlanEntry e;
+    string error;
+    ASSERT_TRUE(store.add("CS310", "2028SP", e, error));
+    vector<PlanEntry> added;
+    ASSERT_TRUE(store.importRegistered(registered(), kNow, added, error));
+    ASSERT_EQ(store.find("e1")->termId, "2027SP");   // the registration wins
+    EXPECT_EQ(store.entries().size(), 2u);           // CS310 moved, ART104L added
 }
