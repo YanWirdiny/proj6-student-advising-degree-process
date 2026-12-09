@@ -1,3 +1,6 @@
+// The server's data and the API's JSON shapes (doc/data-contract.md). No routes here: they are in
+// routes_catalog.cpp, routes_student.cpp and routes_plan.cpp.
+
 #include "app.h"
 #include <algorithm>
 #include <cctype>
@@ -5,8 +8,6 @@
 #include <set>
 #include "catalog_loader.h"
 #include "course_code.h"
-#include "dashboard.h"
-#include "pdf_text.h"
 #include "terms.h"
 
 using namespace std;
@@ -27,6 +28,15 @@ AppData loadAppData(const string& dataDir) {
     checkMajorReferences(app.catalog, app.majorRules, app.dataErrors);
     return app;
 }
+
+string currentTerm() {
+    time_t now = time(nullptr);
+    tm local{};
+    localtime_r(&now, &local);
+    return termForDate(local.tm_year + 1900, local.tm_mon + 1);
+}
+
+// ---- catalog ----
 
 json healthJson(const AppData& app) {
     return {
@@ -109,41 +119,7 @@ json searchJson(const AppData& app, const SearchParams& params) {
     return { { "total", total }, { "results", results } };
 }
 
-static void sendJson(httplib::Response& res, const json& body, int status = 200) {
-    res.status = status;
-    res.set_content(body.dump(), "application/json");
-}
-
-void registerRoutes(httplib::Server& server, const AppData& app) {
-    server.Get("/api/health", [&app](const httplib::Request&, httplib::Response& res) {
-        sendJson(res, healthJson(app));
-    });
-
-    server.Get("/api/courses", [&app](const httplib::Request& req, httplib::Response& res) {
-        SearchParams params;
-        string problem = parseSearchParams(req, params);
-        if (!problem.empty()) return sendJson(res, errorJson(problem), 400);
-        sendJson(res, searchJson(app, params));
-    });
-
-    // The code may be written any way normalizeCode accepts: /api/courses/cs%20310 works.
-    server.Get(R"(/api/courses/([^/]+))", [&app](const httplib::Request& req, httplib::Response& res) {
-        const string code   = req.matches[1];
-        const Course* course = app.catalog.find(code);
-        if (!course) return sendJson(res, errorJson("unknown course " + code), 404);
-        sendJson(res, { { "course", courseJson(*course) }, { "satisfies", nullptr } });
-    });
-
-    // Any /api error without a body gets the contract's JSON error instead of an HTML page.
-    // Routes that answer with their own message ("unknown course") already have a body: keep it.
-    server.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
-        if (req.path.rfind("/api/", 0) != 0 || !res.body.empty()) return;
-        if (res.status == 404)
-            sendJson(res, errorJson("no such endpoint: " + req.method + " " + req.path), 404);
-        else if (res.status == 413)
-            sendJson(res, errorJson("the file is too large (max 5 MB)"), 413);
-    });
-}
+// ---- the current student ----
 
 static string standingName(ClassStanding s) {
     switch (s) {
@@ -193,50 +169,4 @@ json meJson(const AuditData& audit) {
         { "requirements", requirements },
         { "warnings", warnings },
     };
-}
-
-void registerStudentRoutes(httplib::Server& server, const AppData& app, StudentStore& store) {
-    server.set_payload_max_length(kMaxAuditBytes);
-
-    // Body: the PDF itself (Content-Type: application/pdf). Never stored; only the parse is kept.
-    server.Post("/api/me/audit", [&store](const httplib::Request& req, httplib::Response& res) {
-        if (!looksLikePdf(req.body))
-            return sendJson(res, errorJson("the file is not a PDF"), 400);
-
-        string text, error;
-        if (!pdfToText(req.body, text, error)) {
-            int status = error.find("not found") != string::npos ? 503 : 422;   // missing tool vs bad file
-            return sendJson(res, errorJson(error), status);
-        }
-
-        AuditData audit = parseAuditText(text);
-        if (!isUsableAudit(audit)) {
-            json body = errorJson("this PDF does not look like a UMass Boston degree audit");
-            body["warnings"] = audit.warnings;
-            return sendJson(res, body, 422);
-        }
-        if (!store.set(audit, error)) return sendJson(res, errorJson(error), 500);
-        sendJson(res, meJson(audit));
-    });
-
-    server.Get("/api/me", [&store](const httplib::Request&, httplib::Response& res) {
-        optional<AuditData> audit = store.get();
-        if (!audit) return sendJson(res, errorJson("no degree audit uploaded yet"), 404);
-        sendJson(res, meJson(*audit));
-    });
-
-    server.Get("/api/me/dashboard", [&app, &store](const httplib::Request&, httplib::Response& res) {
-        optional<AuditData> audit = store.get();
-        if (!audit) return sendJson(res, errorJson("no degree audit uploaded yet"), 404);
-        time_t now = time(nullptr);
-        tm local{};
-        localtime_r(&now, &local);
-        sendJson(res, dashboardJson(app, *audit, termForDate(local.tm_year + 1900, local.tm_mon + 1)));
-    });
-
-    server.Delete("/api/me/audit", [&store](const httplib::Request&, httplib::Response& res) {
-        string error;
-        if (!store.clear(error)) return sendJson(res, errorJson(error), 500);
-        res.status = 204;
-    });
 }

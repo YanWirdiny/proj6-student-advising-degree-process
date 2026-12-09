@@ -4,6 +4,7 @@
 #include <thread>
 #include "app.h"
 #include "pdf_text.h"
+#include "terms.h"
 
 using namespace std;
 
@@ -52,7 +53,9 @@ class ServerTest : public testing::Test {
 protected:
     void SetUp() override {
         registerRoutes(server_, realApp());
-        registerStudentRoutes(server_, realApp(), store_);
+        string error;
+        plan_.clear(error);   // start from an empty plan file
+        registerStudentRoutes(server_, realApp(), store_, plan_);
         port_ = server_.bind_to_any_port("127.0.0.1");
         ASSERT_GT(port_, 0);
         thread_ = thread([this] { server_.listen_after_bind(); });
@@ -63,11 +66,13 @@ protected:
         if (thread_.joinable()) thread_.join();
         string error;
         store_.clear(error);
+        plan_.clear(error);
     }
     httplib::Client client() { return httplib::Client("127.0.0.1", port_); }
 
     httplib::Server server_;
     StudentStore    store_{ testing::TempDir() + "advisor-test-student.json" };
+    PlanStore       plan_{ testing::TempDir() + "advisor-test-plan.json" };
     int             port_ = 0;
     thread          thread_;
 };
@@ -339,4 +344,187 @@ TEST_F(ServerTest, UploadRejectsTooLarge) {
     ASSERT_TRUE(res);
     EXPECT_EQ(res->status, 413);
     EXPECT_EQ(json::parse(res->body)["error"], "the file is too large (max 5 MB)");
+}
+
+TEST_F(ServerTest, UploadDropsTakenCoursesAndImportsRegistrations) {
+    if (!pdftotextAvailable()) GTEST_SKIP() << "pdftotext not installed (brew install poppler)";
+    PlanEntry added;
+    string error;
+    ASSERT_TRUE(plan_.add("CS110", "2099FA", added, error));   // the pseudo-audit has CS110 done
+    auto up = client().Post("/api/me/audit", fixturePdf(), "application/pdf");
+    ASSERT_TRUE(up);
+    ASSERT_EQ(up->status, 200) << up->body;
+    json warnings = json::parse(up->body)["warnings"];
+    EXPECT_NE(find(warnings.begin(), warnings.end(),
+                   "CS110 was removed from your plan: the audit shows it as taken"), warnings.end());
+    EXPECT_NE(find(warnings.begin(), warnings.end(),
+                   "CS430 is in your plan for Spring 2027: the audit shows you registered for it"), warnings.end());
+    // The Spring 2027 registrations are now plan entries (assumes today is before Spring 2027).
+    vector<string> codes;
+    for (const PlanEntry& e : plan_.entries()) codes.push_back(e.courseCode);
+    if (termOrder(currentTerm()) < termOrder("2027SP"))
+        EXPECT_EQ(codes, (vector<string>{ "ART104L", "CS430", "CS438" }));
+}
+
+// ---- plan entries over HTTP ----
+// Terms are computed from today's date so the tests keep passing as time goes on.
+
+class PlanRoutesTest : public ServerTest {
+protected:
+    // CS110 and MATH140 done long ago, CS220 in progress now. Saved straight into the store, so no
+    // PDF (and no pdftotext) is needed.
+    void seedStudent() {
+        AuditData a;
+        a.info.name = "Doe, Jane";
+        a.records = {
+            { "CS110",   "2020FA", "A", 4, CourseStatus::COMPLETED,   CourseSource::UMB },
+            { "MATH140", "2020FA", "A", 4, CourseStatus::COMPLETED,   CourseSource::UMB },
+            { "CS220",   now_,     "",  3, CourseStatus::IN_PROGRESS, CourseSource::UMB },
+        };
+        string error;
+        ASSERT_TRUE(store_.set(a, error)) << error;
+    }
+    httplib::Result post(const json& body) {
+        return client().Post("/api/plan/entries", body.dump(), "application/json");
+    }
+    httplib::Result patch(const string& id, const json& body) {
+        return client().Patch("/api/plan/entries/" + id, body.dump(), "application/json");
+    }
+    httplib::Result del(const string& id) { return client().Delete("/api/plan/entries/" + id); }
+    json dashboardPlanned() {
+        auto res = client().Get("/api/me/dashboard");
+        json planned = json::array();
+        if (!res || res->status != 200) {
+            ADD_FAILURE() << "dashboard answered " << (res ? res->status : 0);
+            return planned;
+        }
+        json body = json::parse(res->body);   // a variable: looping over parse(...)["plan"] reads a destroyed temporary
+        for (const json& e : body["plan"])
+            if (e["status"] == "planned") planned.push_back(e);
+        return planned;
+    }
+
+    string now_   = currentTerm();
+    string next1_ = nextRegularTerm(now_);      // the first plannable fall/spring term
+    string next2_ = nextRegularTerm(next1_);
+};
+
+TEST_F(PlanRoutesTest, NeedAnAudit) {
+    auto res = post({ { "courseCode", "CS210" }, { "termId", next1_ } });
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 404);
+    EXPECT_EQ(json::parse(res->body)["error"], "no degree audit uploaded yet");
+}
+
+TEST_F(PlanRoutesTest, AddMoveRemove) {
+    seedStudent();
+    auto added = post({ { "courseCode", "cs 210" }, { "termId", next1_ } });
+    ASSERT_TRUE(added);
+    ASSERT_EQ(added->status, 201) << added->body;
+    json entry = json::parse(added->body);
+    EXPECT_EQ(entry["id"], "e1");
+    EXPECT_EQ(entry["courseCode"], "CS210");
+    EXPECT_EQ(entry["termId"], next1_);
+    EXPECT_EQ(entry["status"], "planned");
+    EXPECT_EQ(entry["unmetPrereqs"], json::array());
+
+    json planned = dashboardPlanned();
+    ASSERT_EQ(planned.size(), 1u);
+    EXPECT_EQ(planned[0]["id"], "e1");
+
+    auto moved = patch("e1", { { "termId", next2_ } });
+    ASSERT_TRUE(moved);
+    ASSERT_EQ(moved->status, 200) << moved->body;
+    EXPECT_EQ(json::parse(moved->body)["termId"], next2_);
+
+    auto removed = del("e1");
+    ASSERT_TRUE(removed);
+    EXPECT_EQ(removed->status, 204);
+    EXPECT_TRUE(dashboardPlanned().empty());
+}
+
+TEST_F(PlanRoutesTest, RefusalsCarryTheirStatusAndReason) {
+    seedStudent();
+    auto expectRefused = [&](const json& body, int status, const string& error) {
+        auto res = post(body);
+        ASSERT_TRUE(res);
+        EXPECT_EQ(res->status, status) << body.dump();
+        EXPECT_EQ(json::parse(res->body)["error"], error) << body.dump();
+    };
+    expectRefused({ { "courseCode", "CS210" } }, 400, "the body must be JSON with courseCode and termId");
+    expectRefused({ { "courseCode", "CS210" }, { "termId", "soon" } }, 400, "invalid term \"soon\"");
+    expectRefused({ { "courseCode", "CS999" }, { "termId", next1_ } }, 404, "unknown course CS999");
+    expectRefused({ { "courseCode", "CS210" }, { "termId", now_ } }, 409,
+                  "only terms after " + termLabel(now_) + " can be planned");
+    expectRefused({ { "courseCode", "CS110" }, { "termId", next1_ } }, 409,
+                  "CS110 was completed in Fall 2020");
+    EXPECT_TRUE(dashboardPlanned().empty());   // nothing saved
+
+    auto bad = client().Post("/api/plan/entries", "not json", "application/json");
+    ASSERT_TRUE(bad);
+    EXPECT_EQ(bad->status, 400);
+}
+
+TEST_F(PlanRoutesTest, UnmetPrerequisitesAreNamed) {
+    seedStudent();
+    ASSERT_EQ(post({ { "courseCode", "CS210" }, { "termId", next1_ } })->status, 201);
+    // CS310 needs CS210 (planned earlier: fine), CS220 (in progress: fine) and CS240 (missing).
+    auto res = post({ { "courseCode", "CS310" }, { "termId", next2_ } });
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 409);
+    json body = json::parse(res->body);
+    EXPECT_EQ(body["error"], "unmet prerequisites");
+    EXPECT_EQ(body["unmetPrereqs"], json({ "CS240" }));
+}
+
+TEST_F(PlanRoutesTest, MoveThatBreaksALaterCourseIsRefused) {
+    seedStudent();
+    ASSERT_EQ(post({ { "courseCode", "CS210" }, { "termId", next1_ } })->status, 201);   // e1
+    ASSERT_EQ(post({ { "courseCode", "CS240" }, { "termId", next1_ } })->status, 201);   // e2
+    ASSERT_EQ(post({ { "courseCode", "CS310" }, { "termId", next2_ } })->status, 201);   // e3
+    auto res = patch("e1", { { "termId", next2_ } });
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 409);
+    json body = json::parse(res->body);
+    EXPECT_EQ(body["error"], "planned courses need CS210 earlier");
+    EXPECT_EQ(body["dependentCourses"], json({ "CS310" }));
+}
+
+TEST_F(PlanRoutesTest, RemovingAPrerequisiteIsAllowedAndReported) {
+    seedStudent();
+    ASSERT_EQ(post({ { "courseCode", "CS210" }, { "termId", next1_ } })->status, 201);   // e1
+    ASSERT_EQ(post({ { "courseCode", "CS240" }, { "termId", next1_ } })->status, 201);   // e2
+    ASSERT_EQ(post({ { "courseCode", "CS310" }, { "termId", next2_ } })->status, 201);   // e3
+    auto res = del("e1");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 204);
+    for (const json& e : dashboardPlanned())
+        EXPECT_EQ(e["unmetPrereqs"], e["courseCode"] == "CS310" ? json({ "CS210" }) : json::array())
+            << e["courseCode"];
+}
+
+TEST_F(PlanRoutesTest, AuditCoursesAndUnknownIds) {
+    seedStudent();
+    auto move = patch("r:CS110:2020FA", { { "termId", next1_ } });
+    ASSERT_TRUE(move);
+    EXPECT_EQ(move->status, 409);
+    EXPECT_EQ(json::parse(move->body)["error"], "only planned courses can be moved");
+    auto remove = del("r:CS110:2020FA");
+    ASSERT_TRUE(remove);
+    EXPECT_EQ(remove->status, 409);
+    EXPECT_EQ(json::parse(remove->body)["error"], "only planned courses can be removed");
+
+    EXPECT_EQ(patch("e9", { { "termId", next1_ } })->status, 404);
+    EXPECT_EQ(del("e9")->status, 404);
+}
+
+TEST_F(PlanRoutesTest, DeletingTheAuditClearsThePlan) {
+    seedStudent();
+    ASSERT_EQ(post({ { "courseCode", "CS210" }, { "termId", next1_ } })->status, 201);
+    auto res = client().Delete("/api/me/audit");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 204);
+    EXPECT_TRUE(plan_.entries().empty());
+    seedStudent();   // a new student starts with no plan
+    EXPECT_TRUE(dashboardPlanned().empty());
 }

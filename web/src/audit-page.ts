@@ -2,17 +2,12 @@
 // shows what was read so the student can check it before the dashboard relies on it.
 
 import { api, ApiRequestError } from "./api";
+import { el } from "./dom";
 import { displayCode } from "./format";
+import { planState } from "./plan-state";
 import type { AuditRecord, Me, Status } from "./types";
 
 const MAX_BYTES = 5 * 1024 * 1024;   // same limit as the server (kMaxAuditBytes)
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
 
 function button(label: string, className: string, onClick: () => void): HTMLButtonElement {
   const b = el("button", className, label);
@@ -219,6 +214,9 @@ export function renderAuditPage(container: HTMLElement): void {
       const me = await api.uploadAudit(file);
       setStatus(`Read ${me.records.length} courses from "${file.name}".`);
       show(me);
+      // The upload may have removed planned courses it shows as taken: refresh the shared plan
+      // so the search buttons and the Dashboard match. A failure here waits for the next load.
+      planState.refresh().catch(() => undefined);
     } catch (err) {
       setStatus(errorMessage(err), true);
     } finally {
@@ -231,6 +229,7 @@ export function renderAuditPage(container: HTMLElement): void {
       await api.deleteAudit();
       setStatus("The audit was removed.");
       showEmpty();
+      planState.refresh().catch(() => undefined);   // the plan went with the audit
     } catch (err) {
       setStatus(errorMessage(err), true);
     }

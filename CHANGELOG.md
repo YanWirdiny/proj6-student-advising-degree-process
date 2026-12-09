@@ -11,15 +11,46 @@ changes to existing behavior, **Fixed** for bug fixes, **Removed**, **Security**
 
 ## [Unreleased]
 
-Requirement explanations and review indicators, build/PDF reliability fixes, and documentation updates.
-Unreleased items are not a new tagged release.
+Requirement explanations and review indicators, plan storage with the plan endpoints, build/PDF
+reliability fixes, and documentation updates. Unreleased items are not a new tagged release.
 
 **Upgrade notes:** rebuild both the C++ server and the frontend together. The updated dashboard
 expects the explanation fields and `summary.needsReviewCount`. Restart the server after rebuilding.
+The server now also keeps `data/plan.json` (git-ignored; change it with `--plan FILE`). Plan entries
+carry a new `unmetPrereqs` field, and dashboard terms end with one spare term. **Upload the degree
+audit again** after upgrading: courses it shows registered for a coming term are copied into the
+plan only on upload.
 
 ### Changed
+- `summary.creditsInProgress` on the dashboard counts the current term only (15 instead of 24 for
+  the test audit); registrations count as planned. The Degree Audit page keeps the audit's totals.
+- A planned course the audit shows as taken is shown once, from the audit, also when its term
+  becomes the current one.
+- The Dashboard and search share one copy of the plan: a change in either shows in both at once.
+  The tree keeps its sideways scroll and the requirements card keeps its tab across redraws.
+- An empty plan tree (only failed or withdrawn courses, or nothing yet) explains how to add a
+  course instead of drawing empty columns.
+- `ApiRequestError` declares its fields explicitly, so Node's test runner can load `api.ts`.
+- Restructured for reading, same behaviour and tests: the server's routes are split by subject
+  (`routes_catalog.cpp`, `routes_student.cpp`, `routes_plan.cpp`, shared `routes.h`), the plan's
+  rules (`plan_rules.h`) are apart from its storage (`plan_store.h`), and `dashboardJson` is built
+  from named helpers. In the frontend the Dashboard is split into `dashboard-header.ts`,
+  `plan-card.ts` and `requirements-card.ts`, a search result into `search-row.ts`, the tree's
+  drag, arrow keys and ✕ into `tree-interactions.ts`; `dom.ts` and `termLabel` replace copies.
+- `doc/data-contract.md` version 1.3.0: registrations, the planner view of the audit, what
+  `summary.creditsInProgress` counts, Q21 and the updated gaps. `doc/UML.md`: plan storage and
+  rules, the frontend planner modules, and a sequence for changing the plan. README features,
+  test counts and limitations updated.
 - Requirement results include `explanation`, `evidenceCourseCodes` and `reviewReasons`.
   Existing status values and degree-rule decisions are preserved.
+- The dashboard passes the plan to the Advisor: planned courses appear in `plan` with status
+  `planned`, fill requirement items as `planned`, and push expected graduation to at least the last
+  planned term. Terms reach the last planned term and end with one spare fall or spring term.
+- Uploading a new audit removes planned courses it shows as completed or in progress and lists
+  them in `warnings`; deleting the audit deletes the plan too.
+- `doc/data-contract.md` updated to version 1.2.0: `data/plan.json` and the plan endpoints are
+  Implemented, with `unmetPrereqs`, `dependentCourses`, quality rules Q18 to Q20 and the new gaps.
+  `web/src/types.ts` mirrors the new fields.
 - The dashboard summary is labeled **Not completed**, retaining the existing non-done count
   and displaying in-progress and manual-review counts alongside it.
 - Requirement explanations wrap across lines; the duplicate FYS waiver note is hidden.
@@ -41,6 +72,38 @@ expects the explanation fields and `summary.needsReviewCount`. Restart the serve
   for server startup, audit upload and the dashboard. The previous version covered the scraper only.
 
 ### Added
+- Plan storage: `PlanStore` keeps the student's planned courses in `data/plan.json`, written
+  through a temporary file and a rename. `advisor` takes `--plan FILE`.
+- `POST /api/plan/entries`, `PATCH` and `DELETE /api/plan/entries/:id`. Placements are checked by
+  `checkPlacement`: catalog course, term after the current one, not already taken or planned,
+  prerequisites in an earlier term and co-requisites by the same term, and on a move no planned
+  course left before a course it needs. Refusals return 400, 404 or 409 with `unmetPrereqs` or
+  `dependentCourses`.
+- Removing a planned course that a later one needs is allowed; the dashboard reports the gap in
+  the later course's `unmetPrereqs` so the page can warn.
+- Tests: placement rules, store round trip and clean-up (`plan_store_test`), dashboard with a plan,
+  and the plan routes over HTTP with terms computed from today's date.
+- Planning from the page (`web/src`):
+  - `+ Add` in search: a term picker of the plannable terms; rows show Completed, In progress,
+    `✓ Planned · term` or `+ Add`; a refusal is explained on the row ("Plan CS 240 in an earlier
+    term first.").
+  - Remove a planned course with its ✕ or Delete. When another planned course needs it, an
+    in-page confirmation names that course first. Courses that lost a prerequisite get a red
+    outline and ⚠, with the reason in the tooltip.
+  - Drag a planned course to another term (mouse, touch, pen), or move it with ← / →. Term
+    columns light up while dragging (plannable, blocked, target); a refused drop goes back and
+    the reason is shown.
+  - `plan-state.ts`: one shared copy of the dashboard data for search and the Dashboard,
+    refreshed after every change; `plan-model.ts`: pure planner logic. Both unit-tested.
+- Registrations: courses the audit marks in progress for a term after the current one are copied
+  into the plan on upload (`PlanStore::importRegistered`), so they can be moved and removed like
+  any planned course. `auditThrough` gives the dashboard and the plan checks the audit without
+  them, so no course is counted twice.
+- `PlannedCourse.credits`: a planned course outside the catalog keeps the credits the audit gives.
+- Tests: 236 C++ (registrations, the planner view of the audit, the Advisor's planned credits) and
+  54 frontend (planner logic, shared plan state, `columnAt`).
+- `.vscode/settings.json`: points the C/C++ extension at `build/compile_commands.json` so the
+  editor checks the code as C++17, like the build.
 - Explanations and supporting course codes for required courses, elective and distribution
   assignments, and leftover free electives.
 - Descriptions of unfilled slots, including the 3-credit assumption behind estimated free-elective slots.
@@ -74,7 +137,9 @@ expects the explanation fields and `summary.needsReviewCount`. Restart the serve
   distribution-note constraints and the existing repeat-GPA policy are unchanged.
 - Requirement evidence identifies course codes, not the exact attempt, term or grade.
 - Free-elective placeholder counts remain estimates using the existing 3-credit assumption.
-- Future-course planning endpoints remain unimplemented.
+- Placeholder slots cannot be planned, and there is no credit limit per term.
+- While dragging, valid terms are not coloured in advance: the server checks the drop.
+- A registration removed from the plan comes back on the next upload if the audit still lists it.
 - PDF conversion still has no execution timeout or extracted-text size limit.
 
 ## [0.4.0] - 2026-11-30

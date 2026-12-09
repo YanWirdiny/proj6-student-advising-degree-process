@@ -16,7 +16,8 @@ enum class ReqStatus { DONE, IN_PROGRESS, PLANNED, REMAINING };
 // A course the student intends to take (from the plan, not the audit).
 struct PlannedCourse {
     string code;
-    string term;   // "2027SP"
+    string term;          // "2027SP"
+    double credits = 0;   // 0 = from the catalog; set for courses outside it (e.g. a registration from the audit)
 };
 
 struct RequirementItemStatus {

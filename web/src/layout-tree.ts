@@ -28,6 +28,8 @@ export const SIZES = {
 
 export interface TreeNode {
   code: string;
+  entryId: string;          // PlanEntry.id: "e3" for a planned course (removable), "r:..." from the audit
+  unmetPrereqs: string[];   // planned course that lost a prerequisite: drawn with a warning
   termId: string;
   status: Exclude<Status, "remaining">;
   band: Band;
@@ -132,6 +134,8 @@ export function layoutTree(
   // ---- nodes ----
   const nodes: TreeNode[] = placed.map((p) => ({
     code: p.code,
+    entryId: p.entry.id,
+    unmetPrereqs: p.entry.unmetPrereqs ?? [],
     termId: p.entry.termId,
     status: p.entry.status,
     band: p.band,
@@ -176,4 +180,10 @@ function latestBefore<T extends { code: string; column: number }>(items: T[], co
   for (const item of items)
     if (item.code === code && item.column < column && (!best || item.column > best.column)) best = item;
   return best;
+}
+
+// Index of the term column under `x` (SVG coordinates, as in TreeColumn.x), or -1 outside every
+// column. Used while dragging a planned course to find the term it would move to.
+export function columnAt(layout: TreeLayout, x: number): number {
+  return layout.columns.findIndex((c) => x >= c.x && x < c.x + c.width);
 }

@@ -3,7 +3,9 @@
 A degree-progress advisor for the UMass Boston Computer Science B.S. A student uploads the degree
 audit PDF from WISER; the system reads every course, grade and requirement verdict from it, compares
 them with the degree rules, and shows what is done, what is in progress and what remains, with a
-term-by-term plan tree that draws prerequisite links.
+term-by-term plan tree that draws prerequisite links. The student plans future terms in that tree:
+add a course from search, drag it to another term, remove it; the server checks every
+prerequisite.
 
 The backend is C++17 (catalog, student, Advisor, HTTP server). The frontend is TypeScript built with
 Vite. The catalog of courses and rules comes from the UMB web pages (through a scraper) and from
@@ -73,7 +75,9 @@ project there.
 |Plan tree: courses by term in bands (CS, Math and Science, General Education), with prerequisite links|Dashboard|Implemented|
 |Full degree requirements in four groups, filterable by status|Dashboard|Implemented|
 |Course search by code or title, with filters, from the navbar (`Cmd+K` / `Ctrl+K`)|every page|Implemented|
-|Plan future courses: add from search, drag between terms, prerequisite check|Dashboard|Planned|
+|Plan future courses: `+ Add` from search, drag between terms (or ← →), remove (✕ or Delete); the server checks prerequisites and explains a refusal|Dashboard, search|Implemented|
+|Courses registered for a coming term (in progress on the audit) join the plan on upload|Degree Audit upload|Implemented|
+|Planned courses that lost a prerequisite are marked in red with the reason|Dashboard|Implemented|
 
 ## How the project answers the brief
 The brief asks the team to decide the questions below. Each answer points to where it is
@@ -83,7 +87,7 @@ implemented and documented.
 | --- | --- | --- |
 |How students and courses are represented|A **course** is plain data (code, category, area, title, credits, prerequisites, co-requisites, note). The **catalog** (`Courses`) stores each course once under its normalized code (`CS 310` and `cs310` are the same course). A **student** (`Student`) holds course records (course, term, grade, credits, completed or in progress, UMB or transfer); credits, standing and GPA are always computed from the records.|`src/catalog`, `src/student`; [UML](doc/UML.md)|
 |How degree requirements are represented|Not a list of courses. `catalog/major_requirements.json` describes the major as **versions** (declared before or after Spring 2023). Each version has core courses where an item can be a choice ("CS451 or CS651"), elective rules ("2 from this list"), math and science courses, and science electives. General education adds required courses, distribution rules per area (for example "2 courses in AR/HU, at least 1 of each") and audit-only requirements such as the Diversity requirement.|`catalog/major_requirements.json`; [data contract](doc/data-contract.md#major_requirementsjson)|
-|How prerequisite relationships work|Each course lists **prerequisites** (all completed in an earlier term) and **co-requisites** (same term or earlier). Alternatives and minimum grades are kept as a note shown to the student. The loader rejects prerequisites that point to unknown courses or form a cycle. The plan tree draws every prerequisite as a link.|`catalog/course_details.json`, `checkCourseReferences`, `web/src/layout-tree.ts`|
+|How prerequisite relationships work|Each course lists **prerequisites** (all completed in an earlier term) and **co-requisites** (same term or earlier). Alternatives and minimum grades are kept as a note shown to the student. The loader rejects prerequisites that point to unknown courses or form a cycle. The plan tree draws every prerequisite as a link. When a course is planned or moved, the server refuses a term before its prerequisites and names what is missing; removing a prerequisite is allowed, and the courses that lose it are marked.|`catalog/course_details.json`, `checkCourseReferences`, `checkPlacement`, `web/src/layout-tree.ts`|
 |What counts as satisfying a requirement|A course with a credit-earning grade (D- or better, P, or transfer credit) completes it; a course in progress marks it in progress. For a choice, the best alternative counts. Inside the major each course counts once (core first, then electives); a course may also count toward a distribution area. Requirements course data cannot check (First-Year Seminar, Diversity, Writing Proficiency) take the degree audit's verdict; the First-Year Seminar is waived from Sophomore standing.|`src/advisor/advisor.cpp`|
 |How repeated or incomplete courses are treated|A repeated course earns credit once, from its best attempt. F, W and I earn no credit and do not satisfy anything; an in-progress course (IP on the audit) counts as in progress. GPA counts every graded attempt at UMB; the university's repeat policy is not modelled yet.|`Student::creditsCompleted`, `Student::gpa`|
 |What information is shown to an advisor|What was read from the audit, with any difference from the audit's own totals; credits, GPA, standing and expected graduation; every requirement grouped as Major Core, Mathematics and Science, General Education and Electives, with its status; a plan tree of all terms with prerequisite links; and the assumptions behind the numbers.|Degree Audit and Dashboard pages|
@@ -210,8 +214,8 @@ Restart `advisor` afterwards: the catalog is read once at startup.
 ## Test
 
 ```bash
-cd build && ctest                # C++: 162 tests
-cd web && npm test               # frontend: 11 tests for the plan tree layout
+cd build && ctest                # C++: 236 tests
+cd web && npm test               # frontend: 54 tests (plan tree layout, planner logic, shared plan state, filters)
 ```
 
 * `ctest --output-on-failure` shows the details of a failing test.
@@ -233,13 +237,18 @@ cd web && npm test               # frontend: 11 tests for the plan tree layout
 
 ## Data and privacy
 * A degree audit contains a student number and grades. The server keeps only the parsed result,
-  in `data/student.json`, which git ignores. The PDF is deleted right after its text is read.
-* **Remove this audit** on the Degree Audit page deletes the parsed audit.
+  in `data/student.json`, and the planned courses in `data/plan.json`; git ignores both. The PDF is
+  deleted right after its text is read.
+* **Remove this audit** on the Degree Audit page deletes the parsed audit and the plan.
 * The server listens on `127.0.0.1` only and has no login: do not expose it to a network.
 * Never commit a real audit. The test audit is synthetic and marked as such on every page.
 
 ## Known limitations
-* Planning future courses (add, drag, prerequisite check) is not built yet.
+* Planning: requirement slots (`CS4XX`, a distribution area) cannot be planned, only real courses;
+  there is no credit limit per term; a dropped course's validity is known only after the server
+  answers (no colouring of valid terms while dragging).
+* A registration removed from the plan comes back on the next audit upload if the audit still
+  lists it.
 * Course areas come from the scraped lists; a course outside them (for example ENGL262) does not
   count toward its distribution area even when the audit counts it.
 * The audit does not show when the major was declared; the catalog year selects the major version.

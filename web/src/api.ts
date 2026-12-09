@@ -1,9 +1,15 @@
-import type { ApiError, Course, Dashboard, Health, Me, SearchQuery, SearchResponse } from "./types";
+import type { ApiError, Course, Dashboard, Health, Me, PlanEntry, SearchQuery, SearchResponse } from "./types";
 
 // Thrown for any non-2xx response; carries the contract's error body.
+// Fields written out (not `constructor(public status ...)`): Node's test runner only strips types
+// and cannot run that shorthand, and plan-state tests import this file.
 export class ApiRequestError extends Error {
-  constructor(public status: number, public body: ApiError) {
+  status: number;
+  body: ApiError;
+  constructor(status: number, body: ApiError) {
     super(body.error);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -42,4 +48,14 @@ export const api = {
     request<Me>("/api/me/audit", { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
   deleteAudit: () => request<void>("/api/me/audit", { method: "DELETE" }),
   dashboard: () => request<Dashboard>("/api/me/dashboard"),
+
+  // ---- plan entries (doc/data-contract.md). A refusal throws ApiRequestError whose body carries
+  //      unmetPrereqs (409 unmet prerequisites) or dependentCourses (409 on a move). ----
+  addPlanEntry: (courseCode: string, termId: string) =>
+    request<PlanEntry>("/api/plan/entries", { method: "POST", body: JSON.stringify({ courseCode, termId }) }),
+  movePlanEntry: (id: string, termId: string) =>
+    request<PlanEntry>(`/api/plan/entries/${encodeURIComponent(id)}`,
+                       { method: "PATCH", body: JSON.stringify({ termId }) }),
+  removePlanEntry: (id: string) =>
+    request<void>(`/api/plan/entries/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

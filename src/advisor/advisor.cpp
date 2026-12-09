@@ -63,7 +63,7 @@ public:
         for (const PlannedCourse& p : planned) {
             string code = normalizeCode(p.code);
             if (code.empty() || pool_.count(code)) continue;
-            record(code, ReqStatus::PLANNED, creditsOf(code));
+            record(code, ReqStatus::PLANNED, p.credits > 0 ? p.credits : creditsOf(code));
         }
     }
 

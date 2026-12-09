@@ -15,6 +15,7 @@
   --status-progress: #fede42;
   --status-planned: #78afe9;
   --status-remaining: #b4bfce;
+  --status-warning: #c62828;   /* planned course missing a prerequisite; distinct from in-progress yellow */
 
   --radius-card: 12px;
   --radius-input: 8px;
@@ -110,6 +111,30 @@ body { margin: 0; background: var(--bg); }
   background: var(--umb-beacon-blue); color: #fff; font: 600 12px "Source Sans 3", sans-serif; cursor: pointer;
 }
 .search-add:disabled { opacity: 0.45; cursor: not-allowed; }
+.search-row { flex-wrap: wrap; }
+.search-row-text { flex: 1; }
+/* What the course already is to this student, in the requirement chip colours. */
+.search-state {
+  flex: none; padding: 3px 10px; border-radius: 999px;
+  font: 600 12px "Source Sans 3", sans-serif; white-space: nowrap;
+}
+.search-state.is-done { background: var(--status-done); color: #fff; }
+.search-state.is-progress { background: var(--status-progress); color: var(--umb-navy); }
+.search-state.is-planned { background: var(--status-planned); color: var(--umb-navy); }
+/* Term picker under the row after "+ Add". */
+.search-terms { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.search-terms-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.search-term {
+  padding: 4px 10px; border: 1px solid var(--umb-beacon-blue); border-radius: 999px;
+  background: #fff; color: var(--umb-beacon-blue); font: 600 12px "Source Sans 3", sans-serif; cursor: pointer;
+}
+.search-term:hover:not(:disabled) { background: var(--umb-beacon-blue); color: #fff; }
+.search-term:disabled { opacity: 0.45; cursor: wait; }
+/* The server's answer for this row: "Added to Fall 2027." or why not. */
+.search-row-message { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
+.search-row-message:empty { display: none; }
+.search-row-message.is-error { color: var(--umb-navy); border-left: 3px solid var(--umb-yellow); padding-left: 8px; }
+.search-row-message:focus { outline: none; }
 .search-empty { padding: 16px 0; font-size: 13px; color: var(--muted); }
 :focus-visible { outline: 2px solid var(--umb-yellow); outline-offset: 2px; }
 
@@ -219,6 +244,7 @@ main .card + .card, .audit-results > * + * { margin-top: 16px; }
 .card.plan-card, .card.req-card, .card.dash-notes, .card.dash-empty { max-width: none; margin-top: 24px; }
 
 .plan-scroll { overflow-x: auto; }
+.plan-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
 .plan-tree { display: block; font-family: "Source Sans 3", sans-serif; }
 .tree-year { font-size: 12px; font-weight: 700; fill: var(--umb-navy); }
 .tree-term { font-size: 11px; font-weight: 600; fill: var(--umb-beacon-blue); }
@@ -237,6 +263,46 @@ main .card + .card, .audit-results > * + * { margin-top: 16px; }
 .tree-node.is-in_progress .tree-node-title { fill: var(--umb-navy); }
 .tree-node:focus { outline: none; }
 .tree-node:focus-visible rect { stroke: var(--umb-yellow); stroke-width: 3; }
+/* A planned course that lost a prerequisite: solid red outline and a red ⚠ (the tooltip says what
+   is missing). Red, not yellow, so it never looks like an in-progress course. */
+.tree-node.is-warning rect { stroke: var(--status-warning); stroke-width: 3; stroke-dasharray: none; }
+.tree-warn { fill: var(--status-warning); }
+/* Dragging a planned course to another term. touch-action: a finger drag moves the course
+   instead of scrolling the page. */
+.plan-tree { user-select: none; -webkit-user-select: none; }
+.tree-node.is-draggable { cursor: grab; touch-action: none; }
+.plan-tree.is-dragging, .plan-tree.is-dragging .tree-node { cursor: grabbing; }
+.tree-node.is-dragged { filter: drop-shadow(0 6px 10px rgba(19, 34, 69, 0.3)); }
+.tree-node.is-saving { opacity: 0.55; }
+/* Term columns as drop zones, shown only while dragging: open (plannable), blocked (now or
+   earlier) and the one under the pointer. */
+.tree-drop { fill: transparent; pointer-events: none; }
+.plan-tree.is-dragging .tree-drop.is-open { fill: var(--status-planned); fill-opacity: 0.08; }
+.plan-tree.is-dragging .tree-drop.is-blocked { fill: var(--status-remaining); fill-opacity: 0.3; }
+.plan-tree.is-dragging .tree-drop.is-target {
+  fill-opacity: 0.28; stroke: var(--umb-beacon-blue); stroke-width: 2; stroke-dasharray: 6 4;
+}
+/* Read by screen readers, not shown: e.g. "Removed CS 210 from Spring 2027." */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* ✕ on planned courses. Hidden with opacity, not display: it must stay reachable with Tab. */
+.tree-remove { opacity: 0; cursor: pointer; transition: opacity 0.1s; }
+.tree-node:hover .tree-remove, .tree-node:focus-within .tree-remove { opacity: 1; }
+.tree-remove circle { fill: var(--umb-navy); }
+.tree-remove text { fill: #fff; font-size: 11px; font-weight: 700; pointer-events: none; }
+.tree-remove:focus { outline: none; }
+.tree-remove:focus-visible circle { stroke: var(--umb-yellow); stroke-width: 3; }
+/* Above the tree: the result of a removal, and the question before removing a needed course. */
+.plan-notice { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.plan-notice.is-error { color: var(--umb-navy); border-left: 4px solid var(--umb-yellow); padding-left: 8px; }
+.plan-notice:focus { outline: none; }
+.plan-confirm {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px;
+  background: var(--subtle); border-left: 4px solid var(--umb-yellow); border-radius: 4px;
+}
+.plan-confirm p { flex: 1 1 260px; margin: 0; font-size: 13px; }
 
 .req-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .tabs { display: inline-flex; padding: 3px; border-radius: var(--radius-input); background: var(--subtle); align-self: flex-start; }
